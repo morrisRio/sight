@@ -112,7 +112,7 @@ export default function App() {
                     consumed.add(jpg.absolutePath);
                     consumed.add(raw.absolutePath);
 
-                    const variant = stackVariantByKey[key] || "raw";
+                    const variant = stackVariantByKey[key] || "jpeg";
                     const active = variant === "raw" ? raw : jpg;
                     items.push({
                         ...active,

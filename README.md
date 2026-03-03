@@ -15,7 +15,7 @@ A lightweight photo browser inspired by Adobe Bridge, built with React + Vite (f
 ## Prerequisites
 
 - Node.js 18+
-- For RW2 support: `exiftool` installed on your system (`brew install exiftool` on macOS)
+- For RAW support: `exiftool` (bundled via exiftool-vendored) and optionally `dcraw` for true RAW development in the viewer (`brew install dcraw` on macOS). Without dcraw, RAW files use the embedded camera preview.
 
 ## Getting Started
 

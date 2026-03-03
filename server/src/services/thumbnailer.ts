@@ -2,12 +2,13 @@ import sharp from "sharp";
 import fs from "fs/promises";
 import path from "path";
 import crypto from "crypto";
+import { execFile } from "child_process";
 import { exiftool } from "exiftool-vendored";
 
 import os from "os";
 
 const CACHE_DIR = path.join(os.tmpdir(), "bridge-mvp-cache");
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v7";
 
 const THUMB_SIZE = 256;
 const PREVIEW_SIZE = 1920;
@@ -56,37 +57,79 @@ async function isCacheFresh(
 }
 
 async function extractRawPreview(rawPath: string): Promise<Buffer> {
-  try {
-    const buf = await exiftool.extractBinaryTagToBuffer(
-      "PreviewImage",
-      rawPath
-    );
-    if (buf && buf.length > 0) return buf;
-  } catch {
-    // PreviewImage tag not available
+  const candidates: Buffer[] = [];
+  const tagsToTry: Array<"JpgFromRaw" | "PreviewImage" | "ThumbnailImage"> = [
+    "JpgFromRaw",    // Often full-size or large; best quality
+    "PreviewImage",  // Medium preview
+    "ThumbnailImage", // Small fallback
+  ];
+
+  for (const tag of tagsToTry) {
+    try {
+      const buf = await exiftool.extractBinaryTagToBuffer(tag, rawPath);
+      if (buf && buf.length > 0) candidates.push(buf);
+    } catch {
+      // Tag not available
+    }
   }
 
-  try {
-    const buf = await exiftool.extractBinaryTagToBuffer(
-      "JpgFromRaw",
-      rawPath
-    );
-    if (buf && buf.length > 0) return buf;
-  } catch {
-    // JpgFromRaw tag not available
+  if (candidates.length === 0) {
+    throw new Error(`Cannot extract preview from ${rawPath}`);
   }
 
-  try {
-    const buf = await exiftool.extractBinaryTagToBuffer(
-      "ThumbnailImage",
-      rawPath
-    );
-    if (buf && buf.length > 0) return buf;
-  } catch {
-    // ThumbnailImage tag not available
+  // Use the preview with largest pixel dimensions (best quality)
+  let best = candidates[0];
+  let bestPixels = 0;
+
+  for (const buf of candidates) {
+    try {
+      const meta = await sharp(buf).metadata();
+      const w = meta.width || 0;
+      const h = meta.height || 0;
+      const pixels = w * h;
+      if (pixels > bestPixels) {
+        bestPixels = pixels;
+        best = buf;
+      }
+    } catch {
+      // If we can't read metadata, prefer larger buffer
+      if (buf.length > best.length) best = buf;
+    }
   }
 
-  throw new Error(`Cannot extract preview from ${rawPath}`);
+  return best;
+}
+
+/**
+ * Develop RAW using dcraw for true RAW rendering (different from embedded preview).
+ * Returns null if dcraw is not available, fails, or produces invalid output.
+ */
+async function developRawWithDcraw(rawPath: string): Promise<Buffer | null> {
+  return new Promise((resolve) => {
+    execFile(
+      "dcraw",
+      ["-c", "-w", "-T", rawPath],
+      { encoding: "buffer", maxBuffer: 100 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout || stdout.length === 0) {
+          resolve(null);
+          return;
+        }
+        sharp(stdout)
+          .metadata()
+          .then((meta) => {
+            const w = meta.width || 0;
+            const h = meta.height || 0;
+            if (w < 100 || h < 100) {
+              resolve(null);
+            } else {
+              resolve(stdout);
+            }
+          })
+          .catch(() => resolve(null));
+      }
+    );
+  });
 }
 
 function orientationToDegrees(orientation: unknown): number {
@@ -155,15 +198,40 @@ export async function getPreview(filePath: string): Promise<string> {
   }
 
   if (isRaw(filePath)) {
-    const previewBuf = await extractRawPreview(filePath);
-    const rotation = await getMetadataRotationDegrees(filePath);
-    let pipeline = sharp(previewBuf);
+    let rawBuf: Buffer;
+    const developed = await developRawWithDcraw(filePath);
+    if (developed) {
+      rawBuf = developed;
+    } else {
+      rawBuf = await extractRawPreview(filePath);
+    }
+
+    // dcraw applies camera orientation by default; embedded previews need manual rotation
+    const rotation = developed ? 0 : await getMetadataRotationDegrees(filePath);
+    let pipeline = sharp(rawBuf);
     if (rotation !== 0) {
       pipeline = pipeline.rotate(rotation);
     } else {
       pipeline = pipeline.rotate();
     }
-    await pipeline.resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: "inside" }).jpeg({ quality: 90 }).toFile(cached);
+
+    try {
+      await pipeline.resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: "inside" }).jpeg({ quality: 90 }).toFile(cached);
+    } catch {
+      if (developed) {
+        rawBuf = await extractRawPreview(filePath);
+        const fallbackRotation = await getMetadataRotationDegrees(filePath);
+        pipeline = sharp(rawBuf);
+        if (fallbackRotation !== 0) {
+          pipeline = pipeline.rotate(fallbackRotation);
+        } else {
+          pipeline = pipeline.rotate();
+        }
+        await pipeline.resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: "inside" }).jpeg({ quality: 90 }).toFile(cached);
+      } else {
+        throw new Error(`Cannot process RAW: ${filePath}`);
+      }
+    }
   } else {
     await sharp(filePath)
       .rotate()
