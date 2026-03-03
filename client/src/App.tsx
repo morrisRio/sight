@@ -14,6 +14,7 @@ import {
 } from "./api/client";
 
 const DEFAULT_PATH = "/";
+const LAST_PATH_STORAGE_KEY = "bridge-mvp:last-path";
 const JPEG_EXTENSIONS = new Set([".jpg", ".jpeg"]);
 const RAW_EXTENSIONS = new Set([
   ".rw2",
@@ -33,7 +34,13 @@ function baseNameWithoutExt(fileName: string): string {
 }
 
 export default function App() {
-  const [currentPath, setCurrentPath] = useState(DEFAULT_PATH);
+  const [currentPath, setCurrentPath] = useState(() => {
+    try {
+      return localStorage.getItem(LAST_PATH_STORAGE_KEY) || DEFAULT_PATH;
+    } catch {
+      return DEFAULT_PATH;
+    }
+  });
   const [folderData, setFolderData] = useState<FolderContents | null>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [filterRating, setFilterRating] = useState(0);
@@ -53,6 +60,11 @@ export default function App() {
       const data = await fetchFolder(p);
       setFolderData(data);
       setCurrentPath(data.currentPath);
+      try {
+        localStorage.setItem(LAST_PATH_STORAGE_KEY, data.currentPath);
+      } catch {
+        // Ignore storage failures (private mode, quota, etc.)
+      }
       setSelectedIndex(0);
       setSelectedForCopy(new Set());
       setStackVariantByKey({});
