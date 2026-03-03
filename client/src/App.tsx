@@ -14,6 +14,23 @@ import {
 } from "./api/client";
 
 const DEFAULT_PATH = "/";
+const JPEG_EXTENSIONS = new Set([".jpg", ".jpeg"]);
+const RAW_EXTENSIONS = new Set([
+  ".rw2",
+  ".cr2",
+  ".cr3",
+  ".nef",
+  ".arw",
+  ".orf",
+  ".raf",
+  ".dng",
+  ".srw",
+  ".pef",
+]);
+
+function baseNameWithoutExt(fileName: string): string {
+  return fileName.replace(/\.[^.]+$/, "");
+}
 
 export default function App() {
   const [currentPath, setCurrentPath] = useState(DEFAULT_PATH);
@@ -23,6 +40,9 @@ export default function App() {
   const [selectedForCopy, setSelectedForCopy] = useState<Set<string>>(
     new Set()
   );
+  const [stackVariantByKey, setStackVariantByKey] = useState<
+    Record<string, "jpeg" | "raw">
+  >({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,6 +55,7 @@ export default function App() {
       setCurrentPath(data.currentPath);
       setSelectedIndex(0);
       setSelectedForCopy(new Set());
+      setStackVariantByKey({});
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -52,9 +73,61 @@ export default function App() {
     if (folderData.parentPath) {
       items.push({ absolutePath: folderData.parentPath, type: "back" });
     }
-    items.push(...folderData.folders, ...folderData.images);
+    items.push(...folderData.folders);
+
+    const images = folderData.images;
+    const imageByPath = new Map(images.map((img) => [img.absolutePath, img]));
+    const groupedByBase = new Map<string, { jpg?: ImageItem; raw?: ImageItem }>();
+
+    for (const img of images) {
+      const key = baseNameWithoutExt(img.fileName).toLowerCase();
+      const group = groupedByBase.get(key) || {};
+      const ext = img.extension.toLowerCase();
+      if (!group.jpg && JPEG_EXTENSIONS.has(ext)) {
+        group.jpg = img;
+      } else if (!group.raw && RAW_EXTENSIONS.has(ext)) {
+        group.raw = img;
+      }
+      groupedByBase.set(key, group);
+    }
+
+    const consumed = new Set<string>();
+    for (const img of images) {
+      if (consumed.has(img.absolutePath)) continue;
+
+      const key = baseNameWithoutExt(img.fileName).toLowerCase();
+      const group = groupedByBase.get(key);
+      if (group?.jpg && group.raw) {
+        const jpg = imageByPath.get(group.jpg.absolutePath);
+        const raw = imageByPath.get(group.raw.absolutePath);
+        if (jpg && raw) {
+          consumed.add(jpg.absolutePath);
+          consumed.add(raw.absolutePath);
+
+          const variant = stackVariantByKey[key] || "raw";
+          const active = variant === "raw" ? raw : jpg;
+          items.push({
+            ...active,
+            id: `stack-${key}`,
+            fileName: baseNameWithoutExt(active.fileName),
+            rating: Math.max(jpg.rating || 0, raw.rating || 0),
+            stack: {
+              key,
+              jpgPath: jpg.absolutePath,
+              rawPath: raw.absolutePath,
+              activeVariant: variant,
+            },
+          });
+          continue;
+        }
+      }
+
+      consumed.add(img.absolutePath);
+      items.push(img);
+    }
+
     return items;
-  }, [folderData]);
+  }, [folderData, stackVariantByKey]);
 
   const filteredItems: BrowserItem[] = useMemo(() => {
     if (filterRating === 0) return allItems;
@@ -93,23 +166,33 @@ export default function App() {
     async (rating: number) => {
       if (!selectedItem || selectedItem.type !== "image") return;
       const img = selectedItem as ImageItem;
+      const pathsToRate = img.stack
+        ? [img.stack.jpgPath, img.stack.rawPath]
+        : [img.absolutePath];
 
       if (folderData) {
         setFolderData({
           ...folderData,
           images: folderData.images.map((i) =>
-            i.absolutePath === img.absolutePath ? { ...i, rating } : i
+            pathsToRate.includes(i.absolutePath) ? { ...i, rating } : i
           ),
         });
       }
 
       try {
-        await apiSetRating(img.absolutePath, rating);
+        await Promise.all(pathsToRate.map((p) => apiSetRating(p, rating)));
       } catch (err: any) {
         console.error("Failed to set rating:", err);
       }
     },
     [selectedItem, folderData]
+  );
+
+  const handleSetStackVariant = useCallback(
+    (stackKey: string, variant: "jpeg" | "raw") => {
+      setStackVariantByKey((prev) => ({ ...prev, [stackKey]: variant }));
+    },
+    []
   );
 
   const handleToggleSelect = useCallback(
@@ -176,6 +259,7 @@ export default function App() {
             selectedItem={selectedItem}
             filteredItems={filteredItems}
             selectedIndex={selectedIndex}
+            onSetStackVariant={handleSetStackVariant}
           />
         )}
       </div>

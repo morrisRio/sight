@@ -1,7 +1,21 @@
 import fs from "fs/promises";
 import path from "path";
 
-const IMAGE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".rw2"]);
+const IMAGE_EXTENSIONS = new Set([
+  ".jpg",
+  ".jpeg",
+  ".png",
+  ".rw2",
+  ".cr2",
+  ".cr3",
+  ".nef",
+  ".arw",
+  ".orf",
+  ".raf",
+  ".dng",
+  ".srw",
+  ".pef",
+]);
 
 export interface FolderItem {
   name: string;

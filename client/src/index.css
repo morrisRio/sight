@@ -163,6 +163,34 @@ body {
   position: relative;
 }
 
+.variant-toggle {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  background: rgba(30, 30, 30, 0.75);
+  padding: 4px;
+  border-radius: 4px;
+}
+
+.variant-btn {
+  background: var(--bg-light);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.variant-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
 .image-viewer.empty {
   color: var(--text-dim);
 }
@@ -414,4 +442,17 @@ body {
   align-items: center;
   justify-content: center;
   line-height: 1;
+}
+
+.stack-badge {
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  background: rgba(30, 30, 30, 0.85);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-size: 9px;
+  line-height: 1.2;
 }

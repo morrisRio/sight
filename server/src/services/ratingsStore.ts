@@ -2,7 +2,18 @@ import { exiftool } from "exiftool-vendored";
 import fs from "fs/promises";
 import path from "path";
 
-const RAW_EXTENSIONS = new Set([".rw2"]);
+const RAW_EXTENSIONS = new Set([
+  ".rw2",
+  ".cr2",
+  ".cr3",
+  ".nef",
+  ".arw",
+  ".orf",
+  ".raf",
+  ".dng",
+  ".srw",
+  ".pef",
+]);
 
 function isRaw(filePath: string): boolean {
   return RAW_EXTENSIONS.has(path.extname(filePath).toLowerCase());

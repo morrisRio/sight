@@ -2,7 +2,18 @@ import { exiftool } from "exiftool-vendored";
 import fs from "fs/promises";
 import path from "path";
 
-const RAW_EXTENSIONS = new Set([".rw2"]);
+const RAW_EXTENSIONS = new Set([
+  ".rw2",
+  ".cr2",
+  ".cr3",
+  ".nef",
+  ".arw",
+  ".orf",
+  ".raf",
+  ".dng",
+  ".srw",
+  ".pef",
+]);
 
 function isRaw(filePath: string): boolean {
   return RAW_EXTENSIONS.has(path.extname(filePath).toLowerCase());
@@ -32,7 +43,7 @@ export async function writeRating(
   }
 
   if (isRaw(filePath)) {
-    await writeRw2SidecarRating(filePath, rating);
+    await writeRawSidecarRating(filePath, rating);
   } else {
     await writeInFileRating(filePath, rating);
   }
@@ -45,7 +56,7 @@ async function writeInFileRating(
   await exiftool.write(filePath, { Rating: rating }, ["-overwrite_original"]);
 }
 
-async function writeRw2SidecarRating(
+async function writeRawSidecarRating(
   filePath: string,
   rating: number
 ): Promise<void> {

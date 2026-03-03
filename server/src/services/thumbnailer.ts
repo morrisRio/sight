@@ -10,7 +10,18 @@ const CACHE_DIR = path.join(os.tmpdir(), "bridge-mvp-cache");
 
 const THUMB_SIZE = 256;
 const PREVIEW_SIZE = 1920;
-const RAW_EXTENSIONS = new Set([".rw2"]);
+const RAW_EXTENSIONS = new Set([
+  ".rw2",
+  ".cr2",
+  ".cr3",
+  ".nef",
+  ".arw",
+  ".orf",
+  ".raf",
+  ".dng",
+  ".srw",
+  ".pef",
+]);
 
 function isRaw(filePath: string): boolean {
   return RAW_EXTENSIONS.has(path.extname(filePath).toLowerCase());

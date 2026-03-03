@@ -121,16 +121,21 @@ const StripItem = memo(
     }
 
     const img = item as ImageItem;
+    const thumbPath = img.stack?.jpgPath || img.absolutePath;
+    const displayLabel = img.stack
+      ? img.fileName
+      : img.fileName;
     return (
       <div className={classes} ref={ref} onClick={handleClick}>
         <img
           className="strip-thumb"
-          src={thumbnailUrl(img.absolutePath)}
+          src={thumbnailUrl(thumbPath)}
           alt={img.fileName}
           loading="lazy"
         />
         {img.rating > 0 && <div className="rating-badge">{img.rating}</div>}
-        <div className="strip-label">{img.fileName}</div>
+        {img.stack && <div className="stack-badge">RAW+JPG</div>}
+        <div className="strip-label">{displayLabel}</div>
       </div>
     );
   })

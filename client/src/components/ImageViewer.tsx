@@ -5,12 +5,14 @@ interface ImageViewerProps {
   selectedItem: BrowserItem | null;
   filteredItems: BrowserItem[];
   selectedIndex: number;
+  onSetStackVariant: (stackKey: string, variant: "jpeg" | "raw") => void;
 }
 
 export function ImageViewer({
   selectedItem,
   filteredItems,
   selectedIndex,
+  onSetStackVariant,
 }: ImageViewerProps) {
   const preloadCache = useRef<Map<string, HTMLImageElement>>(new Map());
 
@@ -95,15 +97,45 @@ export function ImageViewer({
   }
 
   const img = selectedItem as ImageItem;
+  const displayPath = img.stack
+    ? img.stack.activeVariant === "raw"
+      ? img.stack.rawPath
+      : img.stack.jpgPath
+    : img.absolutePath;
+  const displayName = img.stack
+    ? displayPath.split("/").pop() || img.fileName
+    : img.fileName;
+
   return (
     <div className="image-viewer">
+      {img.stack && (
+        <div className="variant-toggle">
+          <button
+            className={`variant-btn ${
+              img.stack.activeVariant === "raw" ? "active" : ""
+            }`}
+            onClick={() => onSetStackVariant(img.stack!.key, "raw")}
+          >
+            RAW
+          </button>
+          <button
+            className={`variant-btn ${
+              img.stack.activeVariant === "jpeg" ? "active" : ""
+            }`}
+            onClick={() => onSetStackVariant(img.stack!.key, "jpeg")}
+          >
+            JPEG
+          </button>
+        </div>
+      )}
       <img
+        key={displayPath}
         className="full-preview"
-        src={fullImageUrl(img.absolutePath)}
-        alt={img.fileName}
+        src={fullImageUrl(displayPath)}
+        alt={displayName}
       />
       <div className="image-info">
-        <span className="image-name">{img.fileName}</span>
+        <span className="image-name">{displayName}</span>
         {img.rating > 0 && (
           <span className="image-rating">
             {"★".repeat(img.rating)}

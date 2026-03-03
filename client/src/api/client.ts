@@ -15,6 +15,12 @@ export interface ImageItem {
   modifiedAt: string;
   type: "image";
   rating: number;
+  stack?: {
+    key: string;
+    jpgPath: string;
+    rawPath: string;
+    activeVariant: "jpeg" | "raw";
+  };
 }
 
 export interface BackItem {
