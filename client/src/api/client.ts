@@ -1,0 +1,69 @@
+const BASE = "/api";
+
+export interface FolderItem {
+  name: string;
+  absolutePath: string;
+  type: "folder";
+}
+
+export interface ImageItem {
+  id: string;
+  fileName: string;
+  absolutePath: string;
+  extension: string;
+  size: number;
+  modifiedAt: string;
+  type: "image";
+  rating: number;
+}
+
+export type BrowserItem = FolderItem | ImageItem;
+
+export interface FolderContents {
+  currentPath: string;
+  parentPath: string | null;
+  folders: FolderItem[];
+  images: ImageItem[];
+}
+
+export async function fetchFolder(folderPath: string): Promise<FolderContents> {
+  const res = await fetch(
+    `${BASE}/folders?path=${encodeURIComponent(folderPath)}`
+  );
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export function thumbnailUrl(absolutePath: string): string {
+  return `${BASE}/image/thumbnail?path=${encodeURIComponent(absolutePath)}`;
+}
+
+export function fullImageUrl(absolutePath: string): string {
+  return `${BASE}/image/full?path=${encodeURIComponent(absolutePath)}`;
+}
+
+export async function setRating(
+  filePath: string,
+  rating: number
+): Promise<void> {
+  const res = await fetch(`${BASE}/rating`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: filePath, rating }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+}
+
+export async function copyFiles(
+  files: string[],
+  destinationFolder: string,
+  operation: "copy" | "move" = "copy"
+): Promise<{ results: { file: string; success: boolean; error?: string }[] }> {
+  const res = await fetch(`${BASE}/copy`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ files, destinationFolder, operation }),
+  });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}

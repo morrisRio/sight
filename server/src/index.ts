@@ -1,0 +1,33 @@
+import express from "express";
+import cors from "cors";
+import { foldersRouter } from "./routes/files";
+import { imagesRouter } from "./routes/images";
+import { ratingsRouter } from "./routes/ratings";
+import { copyRouter } from "./routes/copy";
+
+const app = express();
+const PORT = process.env.PORT || 4000;
+
+app.use(cors());
+app.use(express.json());
+
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
+app.use("/api/folders", foldersRouter);
+app.use("/api/image", imagesRouter);
+app.use("/api/rating", ratingsRouter);
+app.use("/api/copy", copyRouter);
+
+app.listen(PORT, () => {
+  console.log(`Bridge MVP server running on http://localhost:${PORT}`);
+});
+
+process.on("uncaughtException", (err) => {
+  console.error("Uncaught exception:", err);
+});
+
+process.on("unhandledRejection", (reason) => {
+  console.error("Unhandled rejection:", reason);
+});

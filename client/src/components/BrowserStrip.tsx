@@ -1,0 +1,122 @@
+import { useRef, useEffect, forwardRef, memo } from "react";
+import {
+  type BrowserItem,
+  type ImageItem,
+  thumbnailUrl,
+} from "../api/client";
+
+interface BrowserStripProps {
+  items: BrowserItem[];
+  selectedIndex: number;
+  selectedForCopy: Set<string>;
+  onSelect: (index: number) => void;
+  onToggleSelect: (absolutePath: string) => void;
+}
+
+export function BrowserStrip({
+  items,
+  selectedIndex,
+  selectedForCopy,
+  onSelect,
+  onToggleSelect,
+}: BrowserStripProps) {
+  const selectedRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest",
+      inline: "center",
+    });
+  }, [selectedIndex]);
+
+  return (
+    <div className="browser-strip">
+      {items.map((item, idx) => (
+        <StripItem
+          key={
+            item.type === "folder"
+              ? `f-${item.name}`
+              : (item as ImageItem).id
+          }
+          ref={idx === selectedIndex ? selectedRef : null}
+          item={item}
+          isSelected={idx === selectedIndex}
+          isCopySelected={
+            item.type === "image" &&
+            selectedForCopy.has((item as ImageItem).absolutePath)
+          }
+          onClick={() => onSelect(idx)}
+          onCtrlClick={() => {
+            if (item.type === "image") {
+              onToggleSelect((item as ImageItem).absolutePath);
+            }
+          }}
+        />
+      ))}
+    </div>
+  );
+}
+
+interface StripItemProps {
+  item: BrowserItem;
+  isSelected: boolean;
+  isCopySelected: boolean;
+  onClick: () => void;
+  onCtrlClick: () => void;
+}
+
+const StripItem = memo(
+  forwardRef<HTMLDivElement, StripItemProps>(function StripItem(
+    { item, isSelected, isCopySelected, onClick, onCtrlClick },
+    ref
+  ) {
+    const handleClick = (e: React.MouseEvent) => {
+      if ((e.metaKey || e.ctrlKey) && item.type === "image") {
+        onCtrlClick();
+      } else {
+        onClick();
+      }
+    };
+
+    const classes = [
+      "strip-item",
+      isSelected ? "selected" : "",
+      isCopySelected ? "copy-selected" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+
+    if (item.type === "folder") {
+      return (
+        <div className={classes} ref={ref} onClick={handleClick}>
+          <div className="folder-icon">
+            <svg
+              viewBox="0 0 24 24"
+              width="48"
+              height="48"
+              fill="currentColor"
+            >
+              <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
+            </svg>
+          </div>
+          <div className="strip-label">{item.name}</div>
+        </div>
+      );
+    }
+
+    const img = item as ImageItem;
+    return (
+      <div className={classes} ref={ref} onClick={handleClick}>
+        <img
+          className="strip-thumb"
+          src={thumbnailUrl(img.absolutePath)}
+          alt={img.fileName}
+          loading="lazy"
+        />
+        {img.rating > 0 && <div className="rating-badge">{img.rating}</div>}
+        <div className="strip-label">{img.fileName}</div>
+      </div>
+    );
+  })
+);
