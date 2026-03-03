@@ -43,14 +43,14 @@ body {
   height: 100vh;
 }
 
-/* Path Viewer */
+/* Path Viewer (bottom of screen) */
 .path-viewer {
   display: flex;
   align-items: center;
   gap: 4px;
   padding: 6px 8px;
   background: var(--bg-mid);
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -102,7 +102,7 @@ body {
   gap: 4px;
   padding: 4px 8px;
   background: var(--bg-mid);
-  border-bottom: 1px solid var(--border);
+  border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 
@@ -375,6 +375,10 @@ body {
   align-items: center;
   justify-content: center;
   color: var(--rating);
+}
+
+.back-icon {
+  color: var(--text-dim);
 }
 
 .strip-thumb {

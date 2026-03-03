@@ -48,13 +48,19 @@ export default function App() {
 
   const allItems: BrowserItem[] = useMemo(() => {
     if (!folderData) return [];
-    return [...folderData.folders, ...folderData.images];
+    const items: BrowserItem[] = [];
+    if (folderData.parentPath) {
+      items.push({ absolutePath: folderData.parentPath, type: "back" });
+    }
+    items.push(...folderData.folders, ...folderData.images);
+    return items;
   }, [folderData]);
 
   const filteredItems: BrowserItem[] = useMemo(() => {
     if (filterRating === 0) return allItems;
     return allItems.filter(
       (item) =>
+        item.type === "back" ||
         item.type === "folder" ||
         (item as ImageItem).rating >= filterRating
     );
@@ -73,7 +79,7 @@ export default function App() {
     (index: number) => {
       if (index >= 0 && index < filteredItems.length) {
         const item = filteredItems[index];
-        if (item.type === "folder") {
+        if (item.type === "back" || item.type === "folder") {
           loadFolder(item.absolutePath);
         } else {
           setSelectedIndex(index);
@@ -154,7 +160,7 @@ export default function App() {
     },
     onEnter: () => {
       if (isPathInputFocused()) return;
-      if (selectedItem?.type === "folder") {
+      if (selectedItem?.type === "folder" || selectedItem?.type === "back") {
         loadFolder(selectedItem.absolutePath);
       }
     },
@@ -162,18 +168,6 @@ export default function App() {
 
   return (
     <div className="app">
-      <PathViewer
-        currentPath={currentPath}
-        parentPath={folderData?.parentPath || null}
-        onNavigate={handleNavigate}
-        onReload={() => loadFolder(currentPath)}
-      />
-
-      <RatingFilterBar
-        filterRating={filterRating}
-        onFilterChange={setFilterRating}
-      />
-
       <div className="main-area">
         {loading && <div className="loading">Loading...</div>}
         {error && <div className="error">{error}</div>}
@@ -193,12 +187,23 @@ export default function App() {
         onClearSelection={handleClearSelection}
       />
 
+      <RatingFilterBar
+        filterRating={filterRating}
+        onFilterChange={setFilterRating}
+      />
+
       <BrowserStrip
         items={filteredItems}
         selectedIndex={selectedIndex}
         selectedForCopy={selectedForCopy}
         onSelect={handleSelect}
         onToggleSelect={handleToggleSelect}
+      />
+
+      <PathViewer
+        currentPath={currentPath}
+        onNavigate={handleNavigate}
+        onReload={() => loadFolder(currentPath)}
       />
     </div>
   );

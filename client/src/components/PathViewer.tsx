@@ -2,14 +2,12 @@ import { useState, useEffect } from "react";
 
 interface PathViewerProps {
   currentPath: string;
-  parentPath: string | null;
   onNavigate: (path: string) => void;
   onReload: () => void;
 }
 
 export function PathViewer({
   currentPath,
-  parentPath,
   onNavigate,
   onReload,
 }: PathViewerProps) {
@@ -28,14 +26,6 @@ export function PathViewer({
 
   return (
     <div className="path-viewer">
-      <button
-        className="path-btn"
-        disabled={!parentPath}
-        onClick={() => parentPath && onNavigate(parentPath)}
-        title="Go up one level"
-      >
-        &#8593;
-      </button>
       <form className="path-form" onSubmit={handleSubmit}>
         <input
           className="path-input"

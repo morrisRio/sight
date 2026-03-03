@@ -17,7 +17,12 @@ export interface ImageItem {
   rating: number;
 }
 
-export type BrowserItem = FolderItem | ImageItem;
+export interface BackItem {
+  absolutePath: string;
+  type: "back";
+}
+
+export type BrowserItem = BackItem | FolderItem | ImageItem;
 
 export interface FolderContents {
   currentPath: string;
