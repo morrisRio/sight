@@ -100,50 +100,62 @@ export default function App() {
         items.push(...folderData.folders);
 
         const images = folderData.images;
-        const imageByPath = new Map(images.map((img) => [img.absolutePath, img]));
-        const groupedByBase = new Map<string, { jpg?: ImageItem; raw?: ImageItem }>();
+        const groupedByBase = new Map<string, { jpgs: ImageItem[]; raws: ImageItem[] }>();
 
         for (const img of images) {
-            const key = baseNameWithoutExt(img.fileName).toLowerCase();
-            const group = groupedByBase.get(key) || {};
+            const key = baseNameWithoutExt(img.fileName);
+            const existing = groupedByBase.get(key) || { jpgs: [], raws: [] };
             const ext = img.extension.toLowerCase();
-            if (!group.jpg && JPEG_EXTENSIONS.has(ext)) {
-                group.jpg = img;
-            } else if (!group.raw && RAW_EXTENSIONS.has(ext)) {
-                group.raw = img;
+            if (JPEG_EXTENSIONS.has(ext)) {
+                existing.jpgs.push(img);
+            } else if (RAW_EXTENSIONS.has(ext)) {
+                existing.raws.push(img);
             }
-            groupedByBase.set(key, group);
+            groupedByBase.set(key, existing);
+        }
+
+        const pairByImagePath = new Map<
+            string,
+            {
+                key: string;
+                jpg: ImageItem;
+                raw: ImageItem;
+            }
+        >();
+        for (const [key, group] of groupedByBase.entries()) {
+            const jpg = group.jpgs[0];
+            const raw = group.raws[0];
+            if (!jpg || !raw) continue;
+            const pair = { key, jpg, raw };
+            pairByImagePath.set(jpg.absolutePath, pair);
+            pairByImagePath.set(raw.absolutePath, pair);
         }
 
         const consumed = new Set<string>();
         for (const img of images) {
             if (consumed.has(img.absolutePath)) continue;
 
-            const key = baseNameWithoutExt(img.fileName).toLowerCase();
-            const group = groupedByBase.get(key);
-            if (group?.jpg && group.raw) {
-                const jpg = imageByPath.get(group.jpg.absolutePath);
-                const raw = imageByPath.get(group.raw.absolutePath);
-                if (jpg && raw) {
-                    consumed.add(jpg.absolutePath);
-                    consumed.add(raw.absolutePath);
+            const pair = pairByImagePath.get(img.absolutePath);
+            if (pair) {
+                const { key, jpg, raw } = pair;
+                consumed.add(jpg.absolutePath);
+                consumed.add(raw.absolutePath);
 
-                    const variant = stackVariantByKey[key] || "jpeg";
-                    const active = variant === "raw" ? raw : jpg;
-                    items.push({
-                        ...active,
-                        id: `stack-${key}`,
-                        fileName: baseNameWithoutExt(active.fileName),
-                        rating: Math.max(jpg.rating || 0, raw.rating || 0),
-                        stack: {
-                            key,
-                            jpgPath: jpg.absolutePath,
-                            rawPath: raw.absolutePath,
-                            activeVariant: variant,
-                        },
-                    });
-                    continue;
-                }
+                const variant = stackVariantByKey[key] || "jpeg";
+                const active = variant === "raw" ? raw : jpg;
+                items.push({
+                    ...active,
+                    id: `stack-${key}`,
+                    fileName: baseNameWithoutExt(active.fileName),
+                    rating: Math.max(jpg.rating || 0, raw.rating || 0),
+                    stack: {
+                        key,
+                        jpgPath: jpg.absolutePath,
+                        rawPath: raw.absolutePath,
+                        activeVariant: variant,
+                    },
+                });
+                continue;
             }
 
             consumed.add(img.absolutePath);
