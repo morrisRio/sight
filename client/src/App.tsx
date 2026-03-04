@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { PathViewer } from "./components/PathViewer";
 import { BrowserStrip } from "./components/BrowserStrip";
 import { ImageViewer } from "./components/ImageViewer";
+import { Lightbox } from "./components/Lightbox";
 import { RatingFilterBar } from "./components/RatingFilterBar";
 import { SelectionBar } from "./components/SelectionBar";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
@@ -52,6 +53,7 @@ export default function App() {
     const [stackVariantByKey, setStackVariantByKey] = useState<Record<string, "jpeg" | "raw">>({});
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [lightboxOpen, setLightboxOpen] = useState(false);
     const [stripHeight, setStripHeight] = useState(() => {
         try {
             const stored = localStorage.getItem(STRIP_HEIGHT_STORAGE_KEY);
@@ -300,6 +302,12 @@ export default function App() {
                 loadFolder(selectedItem.absolutePath);
             }
         },
+        onSpace: () => {
+            if (isPathInputFocused() || lightboxOpen) return;
+            if (selectedItem?.type === "image") {
+                setLightboxOpen(true);
+            }
+        },
     });
 
     return (
@@ -313,6 +321,21 @@ export default function App() {
                         filteredItems={filteredItems}
                         selectedIndex={selectedIndex}
                         onSetStackVariant={handleSetStackVariant}
+                        onOpenLightbox={() => setLightboxOpen(true)}
+                    />
+                )}
+            {lightboxOpen &&
+                selectedItem?.type === "image" && (
+                    <Lightbox
+                        imagePath={
+                            (selectedItem as ImageItem).stack
+                                ? (selectedItem as ImageItem).stack!.activeVariant === "raw"
+                                    ? (selectedItem as ImageItem).stack!.rawPath
+                                    : (selectedItem as ImageItem).stack!.jpgPath
+                                : (selectedItem as ImageItem).absolutePath
+                        }
+                        imageName={(selectedItem as ImageItem).fileName}
+                        onClose={() => setLightboxOpen(false)}
                     />
                 )}
             </div>

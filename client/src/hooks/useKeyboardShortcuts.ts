@@ -5,6 +5,7 @@ interface ShortcutHandlers {
   onRight: () => void;
   onRate: (rating: number) => void;
   onEnter: () => void;
+  onSpace?: () => void;
 }
 
 export function useKeyboardShortcuts({
@@ -12,6 +13,7 @@ export function useKeyboardShortcuts({
   onRight,
   onRate,
   onEnter,
+  onSpace,
 }: ShortcutHandlers) {
   useEffect(() => {
     function handler(e: KeyboardEvent) {
@@ -29,6 +31,11 @@ export function useKeyboardShortcuts({
         onEnter();
         return;
       }
+      if (e.key === " " && onSpace) {
+        e.preventDefault();
+        onSpace();
+        return;
+      }
 
       if (e.metaKey || e.ctrlKey) {
         const num = parseInt(e.key, 10);
@@ -41,5 +48,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onLeft, onRight, onRate, onEnter]);
+  }, [onLeft, onRight, onRate, onEnter, onSpace]);
 }

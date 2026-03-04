@@ -6,6 +6,7 @@ interface ImageViewerProps {
     filteredItems: BrowserItem[];
     selectedIndex: number;
     onSetStackVariant: (stackKey: string, variant: "jpeg" | "raw") => void;
+    onOpenLightbox?: () => void;
 }
 
 export function ImageViewer({
@@ -13,6 +14,7 @@ export function ImageViewer({
     filteredItems,
     selectedIndex,
     onSetStackVariant,
+    onOpenLightbox,
 }: ImageViewerProps) {
     const preloadCache = useRef<Map<string, HTMLImageElement>>(new Map());
 
@@ -124,6 +126,9 @@ export function ImageViewer({
                 className="full-preview"
                 src={fullImageUrl(displayPath)}
                 alt={displayName}
+                onClick={() => onOpenLightbox?.()}
+                onDoubleClick={() => onOpenLightbox?.()}
+                style={{ cursor: onOpenLightbox ? "pointer" : undefined }}
             />
             <div className="image-info">
                 <span className="image-name">{displayName}</span>
