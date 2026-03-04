@@ -4,9 +4,10 @@ import { lightboxFullImageUrl } from "../api/client";
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 8;
 const ZOOM_STEP = 0.5;
+const CLICK_ZOOM_STEP = 1;
 const WHEEL_ZOOM_STEP = 0.05;
 const PINCH_ZOOM_SENSITIVITY = 0.75;
-const PINCH_CENTER_SMOOTHING = 0.22;
+const PINCH_CENTER_SMOOTHING = 0.9;
 const DOUBLE_CLICK_MS = 300;
 const PAN_EDGE_FRACTION = 0.2;
 const CONTROLS_HIDE_DELAY_MS = 1200;
@@ -422,6 +423,26 @@ export function Lightbox({
         [zoom, bumpControlsVisibility, showImageInfoFlash],
     );
 
+    const applyMousePanPosition = useCallback((clientX: number, clientY: number) => {
+        const scroll = scrollRef.current;
+        if (!scroll) return;
+        const rect = scroll.getBoundingClientRect();
+        const x = clientX - rect.left;
+        const y = clientY - rect.top;
+        const vw = scroll.clientWidth;
+        const vh = scroll.clientHeight;
+        const maxX = Math.max(0, scroll.scrollWidth - vw);
+        const maxY = Math.max(0, scroll.scrollHeight - vh);
+
+        const edge = PAN_EDGE_FRACTION;
+        const range = 1 - 2 * edge;
+        const tx = Math.max(0, Math.min(1, (x / vw - edge) / range));
+        const ty = Math.max(0, Math.min(1, (y / vh - edge) / range));
+
+        if (maxX > 0) scroll.scrollLeft = tx * maxX;
+        if (maxY > 0) scroll.scrollTop = ty * maxY;
+    }, []);
+
     // --- Mouse down: zoom in immediately; double-click within 300ms resets ---
 
     const handleMouseDown = useCallback(
@@ -429,6 +450,8 @@ export function Lightbox({
             const t = e.target as HTMLElement;
             if (t.closest(".lightbox-zoom-controls") || t.closest(".lightbox-close")) return;
             if (!isClickOnRenderedImage(e.clientX, e.clientY)) return; // only zoom when clicking on image
+            const scroll = scrollRef.current;
+            if (!scroll) return;
 
             const now = Date.now();
             const prev = lastMouseDownRef.current;
@@ -443,14 +466,18 @@ export function Lightbox({
                 setZoom(1);
             } else {
                 lastMouseDownRef.current = { x: e.clientX, y: e.clientY, time: now };
-                if (zoomRef.current <= 1) {
-                    setZoom(clampZoom(getPixelZoom() + ZOOM_STEP));
-                } else {
-                    zoomBy(ZOOM_STEP);
-                }
+                const clickX = e.clientX;
+                const clickY = e.clientY;
+                const old = zoomRef.current;
+                const next = clampZoom(old + CLICK_ZOOM_STEP);
+                if (next === old) return;
+                setZoom(next);
+                requestAnimationFrame(() => {
+                    applyMousePanPosition(clickX, clickY);
+                });
             }
         },
-        [getPixelZoom, zoomBy, isClickOnRenderedImage],
+        [getPixelZoom, isClickOnRenderedImage, applyMousePanPosition],
     );
 
     // --- Keyboard ---
