@@ -8,7 +8,7 @@ import { exiftool } from "exiftool-vendored";
 import os from "os";
 
 const CACHE_DIR = path.join(os.tmpdir(), "bridge-mvp-cache");
-const CACHE_VERSION = "v7";
+const CACHE_VERSION = "v8";
 
 const THUMB_SIZE = 256;
 const PREVIEW_SIZE = 1920;
@@ -35,6 +35,14 @@ function cacheKey(filePath: string, size: number): string {
     .update(`${CACHE_VERSION}:${filePath}`)
     .digest("hex");
   return path.join(CACHE_DIR, `${hash}_${size}.jpg`);
+}
+
+function cacheKeyVariant(filePath: string, variant: string): string {
+  const hash = crypto
+    .createHash("md5")
+    .update(`${CACHE_VERSION}:${variant}:${filePath}`)
+    .digest("hex");
+  return path.join(CACHE_DIR, `${hash}_${variant}.jpg`);
 }
 
 async function ensureCacheDir(): Promise<void> {
@@ -238,6 +246,60 @@ export async function getPreview(filePath: string): Promise<string> {
       .resize(PREVIEW_SIZE, PREVIEW_SIZE, { fit: "inside" })
       .jpeg({ quality: 90 })
       .toFile(cached);
+  }
+
+  return cached;
+}
+
+export async function getLightboxFull(filePath: string): Promise<string> {
+  if (!isRaw(filePath)) {
+    return filePath;
+  }
+
+  await ensureCacheDir();
+  const cached = cacheKeyVariant(filePath, "lightbox-full");
+
+  if (await isCacheFresh(cached, filePath)) {
+    return cached;
+  }
+
+  let rawBuf: Buffer;
+  const developed = await developRawWithDcraw(filePath);
+  if (developed) {
+    rawBuf = developed;
+  } else {
+    rawBuf = await extractRawPreview(filePath);
+  }
+
+  // dcraw applies camera orientation by default; embedded previews need manual rotation
+  const rotation = developed ? 0 : await getMetadataRotationDegrees(filePath);
+  let pipeline = sharp(rawBuf);
+  if (rotation !== 0) {
+    pipeline = pipeline.rotate(rotation);
+  } else {
+    pipeline = pipeline.rotate();
+  }
+
+  try {
+    await pipeline
+      .jpeg({ quality: 100, chromaSubsampling: "4:4:4" })
+      .toFile(cached);
+  } catch {
+    if (developed) {
+      rawBuf = await extractRawPreview(filePath);
+      const fallbackRotation = await getMetadataRotationDegrees(filePath);
+      pipeline = sharp(rawBuf);
+      if (fallbackRotation !== 0) {
+        pipeline = pipeline.rotate(fallbackRotation);
+      } else {
+        pipeline = pipeline.rotate();
+      }
+      await pipeline
+        .jpeg({ quality: 100, chromaSubsampling: "4:4:4" })
+        .toFile(cached);
+    } else {
+      throw new Error(`Cannot process RAW for lightbox: ${filePath}`);
+    }
   }
 
   return cached;

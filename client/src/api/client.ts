@@ -51,6 +51,10 @@ export function fullImageUrl(absolutePath: string): string {
     return `${BASE}/image/full?path=${encodeURIComponent(absolutePath)}`;
 }
 
+export function lightboxFullImageUrl(absolutePath: string): string {
+    return `${BASE}/image/lightbox-full?path=${encodeURIComponent(absolutePath)}`;
+}
+
 export async function setRating(filePath: string, rating: number): Promise<void> {
     const res = await fetch(`${BASE}/rating`, {
         method: "POST",

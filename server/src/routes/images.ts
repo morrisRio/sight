@@ -1,5 +1,5 @@
 import { Router, Request, Response } from "express";
-import { getThumbnail, getPreview } from "../services/thumbnailer";
+import { getLightboxFull, getThumbnail, getPreview } from "../services/thumbnailer";
 
 export const imagesRouter = Router();
 
@@ -39,6 +39,21 @@ imagesRouter.get("/full", async (req: Request, res: Response) => {
   try {
     const cached = await getPreview(filePath);
     res.sendFile(cached);
+  } catch (err: any) {
+    sendErrorImage(res, err);
+  }
+});
+
+imagesRouter.get("/lightbox-full", async (req: Request, res: Response) => {
+  const filePath = req.query.path as string;
+  if (!filePath) {
+    sendErrorImage(res, "path query parameter is required");
+    return;
+  }
+
+  try {
+    const fullPath = await getLightboxFull(filePath);
+    res.sendFile(fullPath);
   } catch (err: any) {
     sendErrorImage(res, err);
   }

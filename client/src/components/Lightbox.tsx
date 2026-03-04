@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fullImageUrl } from "../api/client";
+import { lightboxFullImageUrl } from "../api/client";
 
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 8;
@@ -340,7 +340,7 @@ export function Lightbox({ imagePath, imageName, onRate, onClose }: LightboxProp
                         ref={imgRef}
                         key={imagePath}
                         className="lightbox-image"
-                        src={fullImageUrl(imagePath)}
+                        src={lightboxFullImageUrl(imagePath)}
                         alt={imageName}
                         onLoad={onLoad}
                         draggable={false}
