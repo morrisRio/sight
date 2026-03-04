@@ -1,40 +1,56 @@
 import { useState } from "react";
-import { copyFiles } from "../api/client";
+import { copyFiles, pickDestinationFolder } from "../api/client";
 
 interface SelectionBarProps {
+  currentPath: string;
   filterRating: number;
   onFilterChange: (rating: number) => void;
   selectedCount: number;
   selectedPaths: Set<string>;
   onSelectAll: () => void;
   onClearSelection: () => void;
+  onMoveCompleted: (movedPaths: string[]) => void | Promise<void>;
 }
 
 export function SelectionBar({
+  currentPath,
   filterRating,
   onFilterChange,
   selectedCount,
   selectedPaths,
   onSelectAll,
   onClearSelection,
+  onMoveCompleted,
 }: SelectionBarProps) {
-  const [destination, setDestination] = useState("");
   const [status, setStatus] = useState<string | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [isCopyMenuOpen, setIsCopyMenuOpen] = useState(false);
 
-  const handleCopy = async (operation: "copy" | "move") => {
-    if (!destination.trim() || selectedPaths.size === 0) return;
-    setStatus("Working...");
+  const handleCopyOrMove = async (operation: "copy" | "move") => {
+    if (selectedPaths.size === 0) return;
+    setIsCopyMenuOpen(false);
     try {
+      setStatus("Choose destination folder...");
+      const destination = await pickDestinationFolder(operation, currentPath);
+      if (!destination) {
+        setStatus(null);
+        return;
+      }
+      setStatus("Working...");
       const result = await copyFiles(
         Array.from(selectedPaths),
-        destination.trim(),
+        destination,
         operation
       );
       const ok = result.results.filter((r) => r.success).length;
       const fail = result.results.filter((r) => !r.success).length;
       setStatus(`${ok} succeeded, ${fail} failed`);
+      if (operation === "move" && ok > 0) {
+        const movedPaths = result.results
+          .filter((r) => r.success)
+          .map((r) => r.file);
+        await onMoveCompleted(movedPaths);
+      }
       setTimeout(() => setStatus(null), 3000);
     } catch (err: any) {
       setStatus(`Error: ${err.message}`);
@@ -75,9 +91,33 @@ export function SelectionBar({
               ))}
             </div>
           </div>
-          <button className="sel-btn" type="button" onClick={() => setIsModalOpen(true)}>
-            Copy/Move
-          </button>
+          <div
+            className={`copy-action-dropdown ${isCopyMenuOpen ? "open" : ""}`}
+            onMouseEnter={() => setIsCopyMenuOpen(true)}
+            onMouseLeave={() => setIsCopyMenuOpen(false)}
+          >
+            <button className="sel-btn" type="button" disabled={selectedCount === 0}>
+              Copy/Move
+            </button>
+            <div className="copy-action-menu">
+              <button
+                className="copy-action-item"
+                type="button"
+                disabled={selectedCount === 0}
+                onClick={() => handleCopyOrMove("move")}
+              >
+                Move
+              </button>
+              <button
+                className="copy-action-item"
+                type="button"
+                disabled={selectedCount === 0}
+                onClick={() => handleCopyOrMove("copy")}
+              >
+                Copy
+              </button>
+            </div>
+          </div>
         </div>
 
         <div className="selection-controls">
@@ -92,47 +132,9 @@ export function SelectionBar({
             Clear
           </button>
           <span className="sel-count">{selectedCount} selected</span>
+          {status && <span className="copy-status">{status}</span>}
         </div>
       </div>
-      {isModalOpen && (
-        <div className="copy-modal-overlay" onClick={() => setIsModalOpen(false)}>
-          <div className="copy-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="copy-modal-header">
-              <span>Copy / Move Selection</span>
-              <button className="sel-btn" type="button" onClick={() => setIsModalOpen(false)}>
-                Close
-              </button>
-            </div>
-            <div className="copy-controls">
-              <input
-                className="dest-input"
-                type="text"
-                placeholder="Destination folder path..."
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
-              />
-              <button
-                className="copy-btn"
-                disabled={selectedCount === 0 || !destination.trim()}
-                onClick={() => handleCopy("copy")}
-              >
-                Copy
-              </button>
-              <button
-                className="copy-btn move"
-                disabled={selectedCount === 0 || !destination.trim()}
-                onClick={() => handleCopy("move")}
-              >
-                Move
-              </button>
-            </div>
-            <div className="copy-modal-footer">
-              <span className="sel-count">{selectedCount} selected</span>
-              {status && <span className="copy-status">{status}</span>}
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

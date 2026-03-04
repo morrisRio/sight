@@ -37,6 +37,15 @@ function baseNameWithoutExt(fileName: string): string {
     return fileName.replace(/\.[^.]+$/, "");
 }
 
+function lightboxFormatLabelForImage(img: ImageItem): string {
+    if (img.stack) {
+        return img.stack.activeVariant === "raw" ? "RAW" : "JPEG";
+    }
+    const ext = img.extension.toLowerCase();
+    if (ext === ".jpg" || ext === ".jpeg") return "JPEG";
+    return ext.replace(/^\./, "").toUpperCase();
+}
+
 export default function App() {
     const [currentPath, setCurrentPath] = useState(() => {
         try {
@@ -49,6 +58,7 @@ export default function App() {
     const [selectedIndex, setSelectedIndex] = useState(0);
     const [filterRating, setFilterRating] = useState(0);
     const [selectedForCopy, setSelectedForCopy] = useState<Set<string>>(new Set());
+    const [selectionAnchorIndex, setSelectionAnchorIndex] = useState<number | null>(null);
     const [stackVariantByKey, setStackVariantByKey] = useState<Record<string, "jpeg" | "raw">>({});
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -78,6 +88,7 @@ export default function App() {
             }
             setSelectedIndex(0);
             setSelectedForCopy(new Set());
+            setSelectionAnchorIndex(null);
             setStackVariantByKey({});
         } catch (err: any) {
             setError(err.message);
@@ -174,6 +185,10 @@ export default function App() {
         );
     }, [allItems, filterRating]);
 
+    useEffect(() => {
+        setSelectedIndex((prev) => Math.min(prev, Math.max(0, filteredItems.length - 1)));
+    }, [filteredItems.length]);
+
     const selectedItem = filteredItems[selectedIndex] || null;
 
     const handleNavigate = useCallback(
@@ -191,6 +206,8 @@ export default function App() {
                     loadFolder(item.absolutePath);
                 } else {
                     setSelectedIndex(index);
+                    setSelectedForCopy(new Set([(item as ImageItem).absolutePath]));
+                    setSelectionAnchorIndex(index);
                 }
             }
         },
@@ -227,7 +244,8 @@ export default function App() {
         setStackVariantByKey((prev) => ({ ...prev, [stackKey]: variant }));
     }, []);
 
-    const handleToggleSelect = useCallback((absolutePath: string) => {
+    const handleToggleSelect = useCallback((absolutePath: string, index: number) => {
+        setSelectedIndex(index);
         setSelectedForCopy((prev) => {
             const next = new Set(prev);
             if (next.has(absolutePath)) {
@@ -237,7 +255,25 @@ export default function App() {
             }
             return next;
         });
+        setSelectionAnchorIndex(index);
     }, []);
+
+    const handleRangeSelect = useCallback(
+        (index: number) => {
+            const start =
+                selectionAnchorIndex !== null ? selectionAnchorIndex : selectedIndex;
+            const [from, to] = [Math.min(start, index), Math.max(start, index)];
+            const rangePaths = filteredItems
+                .slice(from, to + 1)
+                .filter((item): item is ImageItem => item.type === "image")
+                .map((item) => item.absolutePath);
+
+            setSelectedIndex(index);
+            setSelectedForCopy(new Set(rangePaths));
+            setSelectionAnchorIndex(index);
+        },
+        [filteredItems, selectedIndex, selectionAnchorIndex],
+    );
 
     const handleSelectAllFiltered = useCallback(() => {
         const imagePaths = filteredItems
@@ -253,41 +289,32 @@ export default function App() {
     const stripHeightRef = useRef(stripHeight);
     stripHeightRef.current = stripHeight;
 
-    const handleStripResizeStart = useCallback(
-        (e: React.MouseEvent) => {
-            e.preventDefault();
-            const startY = e.clientY;
-            const startHeight = stripHeightRef.current;
+    const handleStripResizeStart = useCallback((e: React.MouseEvent) => {
+        e.preventDefault();
+        const startY = e.clientY;
+        const startHeight = stripHeightRef.current;
 
-            const onMove = (moveEvent: MouseEvent) => {
-                const dy = startY - moveEvent.clientY;
-                const next = Math.max(
-                    STRIP_HEIGHT_MIN,
-                    Math.min(STRIP_HEIGHT_MAX, startHeight + dy),
-                );
-                setStripHeight(next);
-            };
+        const onMove = (moveEvent: MouseEvent) => {
+            const dy = startY - moveEvent.clientY;
+            const next = Math.max(STRIP_HEIGHT_MIN, Math.min(STRIP_HEIGHT_MAX, startHeight + dy));
+            setStripHeight(next);
+        };
 
-            const onUp = () => {
-                document.removeEventListener("mousemove", onMove);
-                document.removeEventListener("mouseup", onUp);
-                document.body.style.cursor = "";
-                document.body.style.userSelect = "";
-                try {
-                    localStorage.setItem(
-                        STRIP_HEIGHT_STORAGE_KEY,
-                        String(stripHeightRef.current),
-                    );
-                } catch {}
-            };
+        const onUp = () => {
+            document.removeEventListener("mousemove", onMove);
+            document.removeEventListener("mouseup", onUp);
+            document.body.style.cursor = "";
+            document.body.style.userSelect = "";
+            try {
+                localStorage.setItem(STRIP_HEIGHT_STORAGE_KEY, String(stripHeightRef.current));
+            } catch {}
+        };
 
-            document.body.style.cursor = "ns-resize";
-            document.body.style.userSelect = "none";
-            document.addEventListener("mousemove", onMove);
-            document.addEventListener("mouseup", onUp);
-        },
-        [],
-    );
+        document.body.style.cursor = "ns-resize";
+        document.body.style.userSelect = "none";
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+    }, []);
 
     const isPathInputFocused = useCallback(() => {
         const el = document.activeElement;
@@ -307,8 +334,7 @@ export default function App() {
             if (isPathInputFocused()) return;
             if (lightboxOpen) {
                 if (selectedItem?.type !== "image" || !selectedItem.stack) return;
-                const nextVariant =
-                    selectedItem.stack.activeVariant === "raw" ? "jpeg" : "raw";
+                const nextVariant = selectedItem.stack.activeVariant === "raw" ? "jpeg" : "raw";
                 handleSetStackVariant(selectedItem.stack.key, nextVariant);
                 return;
             }
@@ -352,8 +378,7 @@ export default function App() {
                         onOpenLightbox={() => setLightboxOpen(true)}
                     />
                 )}
-            {lightboxOpen &&
-                selectedItem?.type === "image" && (
+                {lightboxOpen && selectedItem?.type === "image" && (
                     <Lightbox
                         imagePath={
                             (selectedItem as ImageItem).stack
@@ -370,6 +395,9 @@ export default function App() {
                                     : "JPEG"
                                 : undefined
                         }
+                        infoImageKey={(selectedItem as ImageItem).id}
+                        infoRating={(selectedItem as ImageItem).rating || 0}
+                        infoFormat={lightboxFormatLabelForImage(selectedItem as ImageItem)}
                         onRate={handleRate}
                         onClose={() => setLightboxOpen(false)}
                     />
@@ -377,18 +405,31 @@ export default function App() {
             </div>
 
             <SelectionBar
+                currentPath={currentPath}
                 selectedCount={selectedForCopy.size}
                 selectedPaths={selectedForCopy}
                 filterRating={filterRating}
                 onFilterChange={setFilterRating}
                 onSelectAll={handleSelectAllFiltered}
                 onClearSelection={handleClearSelection}
+                onMoveCompleted={(movedPaths) => {
+                    const moved = new Set(movedPaths);
+                    setFolderData((prev) => {
+                        if (!prev) return prev;
+                        return {
+                            ...prev,
+                            images: prev.images.filter((img) => !moved.has(img.absolutePath)),
+                        };
+                    });
+                    setSelectedForCopy((prev) => {
+                        const next = new Set(prev);
+                        for (const p of moved) next.delete(p);
+                        return next;
+                    });
+                }}
             />
 
-            <div
-                className="browser-strip-wrapper"
-                style={{ height: stripHeight }}
-            >
+            <div className="browser-strip-wrapper" style={{ height: stripHeight }}>
                 <div
                     className="browser-strip-resize-handle"
                     onMouseDown={handleStripResizeStart}
@@ -398,8 +439,10 @@ export default function App() {
                     items={filteredItems}
                     selectedIndex={selectedIndex}
                     selectedForCopy={selectedForCopy}
+                    isMultiSelecting={selectedForCopy.size > 1}
                     onSelect={handleSelect}
                     onToggleSelect={handleToggleSelect}
+                    onRangeSelect={handleRangeSelect}
                 />
             </div>
 

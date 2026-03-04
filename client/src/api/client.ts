@@ -77,3 +77,17 @@ export async function copyFiles(
     if (!res.ok) throw new Error(await res.text());
     return res.json();
 }
+
+export async function pickDestinationFolder(
+    operation: "copy" | "move",
+    initialPath?: string,
+): Promise<string | null> {
+    const res = await fetch(`${BASE}/copy/pick-folder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ operation, initialPath }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    const data = (await res.json()) as { folder: string | null };
+    return data.folder;
+}

@@ -9,16 +9,20 @@ interface BrowserStripProps {
   items: BrowserItem[];
   selectedIndex: number;
   selectedForCopy: Set<string>;
+  isMultiSelecting: boolean;
   onSelect: (index: number) => void;
-  onToggleSelect: (absolutePath: string) => void;
+  onToggleSelect: (absolutePath: string, index: number) => void;
+  onRangeSelect: (index: number) => void;
 }
 
 export function BrowserStrip({
   items,
   selectedIndex,
   selectedForCopy,
+  isMultiSelecting,
   onSelect,
   onToggleSelect,
+  onRangeSelect,
 }: BrowserStripProps) {
   const selectedRef = useRef<HTMLDivElement>(null);
 
@@ -48,10 +52,16 @@ export function BrowserStrip({
             item.type === "image" &&
             selectedForCopy.has((item as ImageItem).absolutePath)
           }
+          isMultiSelecting={isMultiSelecting}
           onClick={() => onSelect(idx)}
           onCtrlClick={() => {
             if (item.type === "image") {
-              onToggleSelect((item as ImageItem).absolutePath);
+              onToggleSelect((item as ImageItem).absolutePath, idx);
+            }
+          }}
+          onShiftClick={() => {
+            if (item.type === "image") {
+              onRangeSelect(idx);
             }
           }}
         />
@@ -64,17 +74,21 @@ interface StripItemProps {
   item: BrowserItem;
   isSelected: boolean;
   isCopySelected: boolean;
+  isMultiSelecting: boolean;
   onClick: () => void;
   onCtrlClick: () => void;
+  onShiftClick: () => void;
 }
 
 const StripItem = memo(
   forwardRef<HTMLDivElement, StripItemProps>(function StripItem(
-    { item, isSelected, isCopySelected, onClick, onCtrlClick },
+    { item, isSelected, isCopySelected, isMultiSelecting, onClick, onCtrlClick, onShiftClick },
     ref
   ) {
     const handleClick = (e: React.MouseEvent) => {
-      if ((e.metaKey || e.ctrlKey) && item.type === "image") {
+      if (e.shiftKey && item.type === "image") {
+        onShiftClick();
+      } else if ((e.metaKey || e.ctrlKey) && item.type === "image") {
         onCtrlClick();
       } else {
         onClick();
@@ -85,6 +99,7 @@ const StripItem = memo(
       "strip-item",
       isSelected ? "selected" : "",
       isCopySelected ? "copy-selected" : "",
+      isCopySelected && isMultiSelecting ? "copy-selected-multi" : "",
     ]
       .filter(Boolean)
       .join(" ");

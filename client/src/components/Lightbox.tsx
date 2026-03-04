@@ -7,16 +7,29 @@ const ZOOM_STEP = 0.5;
 const WHEEL_ZOOM_STEP = 0.05;
 const DOUBLE_CLICK_MS = 300;
 const PAN_EDGE_FRACTION = 0.2;
+const CONTROLS_HIDE_DELAY_MS = 1200;
 
 interface LightboxProps {
     imagePath: string;
     imageName: string;
     variantLabel?: "RAW" | "JPEG";
+    infoImageKey: string;
+    infoRating: number;
+    infoFormat: string;
     onRate: (rating: number) => void;
     onClose: () => void;
 }
 
-export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }: LightboxProps) {
+export function Lightbox({
+    imagePath,
+    imageName,
+    variantLabel,
+    infoImageKey,
+    infoRating,
+    infoFormat,
+    onRate,
+    onClose,
+}: LightboxProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const imgRef = useRef<HTMLImageElement>(null);
@@ -34,9 +47,76 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
     const variantFlashTokenRef = useRef(0);
     const variantFlashTimerRef = useRef<number | null>(null);
     const prevVariantLabelRef = useRef<"RAW" | "JPEG" | undefined>(undefined);
-    const [variantFlash, setVariantFlash] = useState<{ value: "RAW" | "JPEG"; token: number } | null>(
+    const [variantFlash, setVariantFlash] = useState<{ value: string; token: number } | null>(
         null,
     );
+    const prevImagePathRef = useRef<string | null>(null);
+    const prevImageKeyRef = useRef<string | null>(null);
+    const controlsHideTimerRef = useRef<number | null>(null);
+    const [controlsVisible, setControlsVisible] = useState(true);
+
+    const requestFullscreen = useCallback(async () => {
+        const el = containerRef.current;
+        if (!el) return;
+        try {
+            const anyEl = el as any;
+            if (document.fullscreenElement !== el) {
+                if (typeof el.requestFullscreen === "function") {
+                    await el.requestFullscreen();
+                } else if (typeof anyEl.webkitRequestFullscreen === "function") {
+                    anyEl.webkitRequestFullscreen();
+                }
+            }
+        } catch {
+            // Fullscreen can be blocked by browser policy; ignore gracefully.
+        }
+    }, []);
+
+    const exitFullscreen = useCallback(async () => {
+        try {
+            const anyDoc = document as any;
+            if (document.fullscreenElement) {
+                await document.exitFullscreen();
+            } else if (typeof anyDoc.webkitExitFullscreen === "function") {
+                anyDoc.webkitExitFullscreen();
+            }
+        } catch {
+            // Ignore fullscreen exit failures.
+        }
+    }, []);
+
+    const bumpControlsVisibility = useCallback(() => {
+        setControlsVisible(true);
+        if (controlsHideTimerRef.current !== null) {
+            window.clearTimeout(controlsHideTimerRef.current);
+        }
+        controlsHideTimerRef.current = window.setTimeout(() => {
+            setControlsVisible(false);
+        }, CONTROLS_HIDE_DELAY_MS);
+    }, []);
+
+    const showImageInfoFlash = useCallback(() => {
+        ratingFlashTokenRef.current += 1;
+        setRatingFlash({
+            value: Math.max(0, Math.min(5, infoRating)),
+            token: ratingFlashTokenRef.current,
+        });
+        if (ratingFlashTimerRef.current !== null) {
+            window.clearTimeout(ratingFlashTimerRef.current);
+        }
+        ratingFlashTimerRef.current = window.setTimeout(() => {
+            setRatingFlash(null);
+        }, 1100);
+
+        variantFlashTokenRef.current += 1;
+        setVariantFlash({ value: infoFormat, token: variantFlashTokenRef.current });
+        if (variantFlashTimerRef.current !== null) {
+            window.clearTimeout(variantFlashTimerRef.current);
+        }
+        variantFlashTimerRef.current = window.setTimeout(() => {
+            setVariantFlash(null);
+        }, 1100);
+    }, [infoFormat, infoRating]);
 
     const getFitScale = useCallback(() => {
         const scroll = scrollRef.current;
@@ -115,8 +195,43 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
             if (variantFlashTimerRef.current !== null) {
                 window.clearTimeout(variantFlashTimerRef.current);
             }
+            if (controlsHideTimerRef.current !== null) {
+                window.clearTimeout(controlsHideTimerRef.current);
+            }
         };
     }, []);
+
+    useEffect(() => {
+        bumpControlsVisibility();
+    }, [bumpControlsVisibility]);
+
+    useEffect(() => {
+        requestFullscreen();
+        return () => {
+            exitFullscreen();
+        };
+    }, [requestFullscreen, exitFullscreen]);
+
+    useEffect(() => {
+        const onFullscreenChange = () => {
+            const anyDoc = document as any;
+            const isFullscreenActive =
+                !!document.fullscreenElement || !!anyDoc.webkitFullscreenElement;
+            if (!isFullscreenActive) {
+                onClose();
+            }
+        };
+
+        document.addEventListener("fullscreenchange", onFullscreenChange);
+        document.addEventListener("webkitfullscreenchange", onFullscreenChange as EventListener);
+        return () => {
+            document.removeEventListener("fullscreenchange", onFullscreenChange);
+            document.removeEventListener(
+                "webkitfullscreenchange",
+                onFullscreenChange as EventListener,
+            );
+        };
+    }, [onClose]);
 
     useEffect(() => {
         const prev = prevVariantLabelRef.current;
@@ -132,6 +247,19 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
         }
         prevVariantLabelRef.current = variantLabel;
     }, [variantLabel]);
+
+    useEffect(() => {
+        if (
+            prevImagePathRef.current &&
+            prevImagePathRef.current !== imagePath &&
+            prevImageKeyRef.current !== null &&
+            prevImageKeyRef.current !== infoImageKey
+        ) {
+            showImageInfoFlash();
+        }
+        prevImagePathRef.current = imagePath;
+        prevImageKeyRef.current = infoImageKey;
+    }, [imagePath, infoImageKey, showImageInfoFlash]);
 
     // --- Zoom helpers ---
 
@@ -249,6 +377,8 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
 
     const handleMouseMove = useCallback(
         (e: React.MouseEvent) => {
+            bumpControlsVisibility();
+            showImageInfoFlash();
             const scroll = scrollRef.current;
             if (!scroll || zoom <= 1) return;
 
@@ -268,7 +398,7 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
             if (maxX > 0) scroll.scrollLeft = tx * maxX;
             if (maxY > 0) scroll.scrollTop = ty * maxY;
         },
-        [zoom],
+        [zoom, bumpControlsVisibility, showImageInfoFlash],
     );
 
     // --- Mouse down: zoom in immediately; double-click within 300ms resets ---
@@ -373,7 +503,10 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
                 </div>
             </div>
 
-            <div className="lightbox-zoom-controls" onClick={(e) => e.stopPropagation()}>
+            <div
+                className={`lightbox-zoom-controls ${controlsVisible ? "" : "hidden"}`}
+                onClick={(e) => e.stopPropagation()}
+            >
                 <button
                     type="button"
                     className="lightbox-zoom-btn"
@@ -402,7 +535,7 @@ export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }
 
             <button
                 type="button"
-                className="lightbox-close"
+                className={`lightbox-close ${controlsVisible ? "" : "hidden"}`}
                 onClick={(e) => {
                     e.stopPropagation();
                     onClose();
