@@ -1,5 +1,12 @@
 import { useEffect, useRef } from "react";
-import { type BrowserItem, type ImageItem, fullImageUrl } from "../api/client";
+import { useState } from "react";
+import {
+    type BrowserItem,
+    type ImageItem,
+    type ImageMetadata,
+    fetchImageMetadata,
+    fullImageUrl,
+} from "../api/client";
 
 interface ImageViewerProps {
     selectedItem: BrowserItem | null;
@@ -7,6 +14,8 @@ interface ImageViewerProps {
     selectedIndex: number;
     onSetStackVariant: (stackKey: string, variant: "jpeg" | "raw") => void;
     onOpenLightbox?: () => void;
+    metadataOpen: boolean;
+    onToggleMetadata: () => void;
 }
 
 export function ImageViewer({
@@ -15,8 +24,14 @@ export function ImageViewer({
     selectedIndex,
     onSetStackVariant,
     onOpenLightbox,
+    metadataOpen,
+    onToggleMetadata,
 }: ImageViewerProps) {
     const preloadCache = useRef<Map<string, HTMLImageElement>>(new Map());
+    const metadataCache = useRef<Map<string, ImageMetadata>>(new Map());
+    const [metadata, setMetadata] = useState<ImageMetadata | null>(null);
+    const [metadataLoading, setMetadataLoading] = useState(false);
+    const [metadataError, setMetadataError] = useState<string | null>(null);
 
     useEffect(() => {
         const imageItems = filteredItems.filter((i): i is ImageItem => i.type === "image");
@@ -54,6 +69,52 @@ export function ImageViewer({
             }
         }
     }, [selectedItem, filteredItems, selectedIndex]);
+
+    useEffect(() => {
+        if (selectedItem?.type !== "image" || !metadataOpen) {
+            setMetadata(null);
+            setMetadataLoading(false);
+            setMetadataError(null);
+            return;
+        }
+
+        const img = selectedItem as ImageItem;
+        const displayPath = img.stack
+            ? img.stack.activeVariant === "raw"
+                ? img.stack.rawPath
+                : img.stack.jpgPath
+            : img.absolutePath;
+
+        if (metadataCache.current.has(displayPath)) {
+            setMetadata(metadataCache.current.get(displayPath) || null);
+            setMetadataLoading(false);
+            setMetadataError(null);
+            return;
+        }
+
+        let cancelled = false;
+        setMetadataLoading(true);
+        setMetadataError(null);
+        fetchImageMetadata(displayPath)
+            .then((data) => {
+                if (cancelled) return;
+                metadataCache.current.set(displayPath, data);
+                setMetadata(data);
+            })
+            .catch((err: any) => {
+                if (cancelled) return;
+                setMetadataError(err?.message || "Failed to load metadata");
+                setMetadata(null);
+            })
+            .finally(() => {
+                if (cancelled) return;
+                setMetadataLoading(false);
+            });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedItem, metadataOpen]);
 
     if (!selectedItem) {
         return (
@@ -101,6 +162,14 @@ export function ImageViewer({
 
     return (
         <div className="image-viewer">
+            <button
+                type="button"
+                className={`meta-toggle ${metadataOpen ? "active" : ""}`}
+                onClick={onToggleMetadata}
+                title="Toggle metadata"
+            >
+                i
+            </button>
             {img.stack && (
                 <div className="variant-toggle">
                     <button
@@ -130,6 +199,36 @@ export function ImageViewer({
                 onDoubleClick={() => onOpenLightbox?.()}
                 style={{ cursor: onOpenLightbox ? "pointer" : undefined }}
             />
+            {metadataOpen && (
+                <div className="meta-panel">
+                    <div className="meta-title">Metadata</div>
+                    {metadataLoading && <div className="meta-line">Loading...</div>}
+                    {metadataError && <div className="meta-line">{metadataError}</div>}
+                    {!metadataLoading && !metadataError && metadata && (
+                        <>
+                            <div className="meta-line">
+                                Camera: {metadata.camera || "-"}
+                            </div>
+                            <div className="meta-line">
+                                Lens: {metadata.lens || "-"}
+                            </div>
+                            <div className="meta-line">
+                                Aperture: {metadata.aperture || "-"}
+                            </div>
+                            <div className="meta-line">
+                                Shutter: {metadata.shutter || "-"}
+                            </div>
+                            <div className="meta-line">ISO: {metadata.iso || "-"}</div>
+                            <div className="meta-line">
+                                Focal: {metadata.focalLength || "-"}
+                            </div>
+                            <div className="meta-line">
+                                Captured: {metadata.capturedAt || "-"}
+                            </div>
+                        </>
+                    )}
+                </div>
+            )}
             <div className="image-info">
                 <span className="image-name">{displayName}</span>
                 {img.rating > 0 && (

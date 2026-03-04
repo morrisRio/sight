@@ -1,0 +1,22 @@
+---
+description: Enforce git branch naming convention
+alwaysApply: true
+---
+
+# Git Branch Naming Convention
+
+When creating or switching to a new work branch, use:
+
+`feature/frontend/<kebab-case-topic>`
+
+Rules:
+- Prefix must be exactly `feature/frontend/`.
+- Topic must be lowercase kebab-case (`a-z`, `0-9`, and `-`).
+- Avoid vague topics like `update` or `fix`.
+- Do not use spaces, underscores, or uppercase letters.
+
+Examples:
+- `feature/frontend/lightbox-pinch-smoothing` (good)
+- `feature/frontend/ui-overhaul` (good)
+- `feature/frontend/LightboxFix` (bad)
+- `bugfix/frontend/lightbox` (bad)

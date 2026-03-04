@@ -5,6 +5,8 @@ const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 8;
 const ZOOM_STEP = 0.5;
 const WHEEL_ZOOM_STEP = 0.05;
+const PINCH_ZOOM_SENSITIVITY = 0.75;
+const PINCH_CENTER_SMOOTHING = 0.22;
 const DOUBLE_CLICK_MS = 300;
 const PAN_EDGE_FRACTION = 0.2;
 const CONTROLS_HIDE_DELAY_MS = 1200;
@@ -40,16 +42,20 @@ export function Lightbox({
     zoomRef.current = zoom;
 
     const lastMouseDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
-    const pinchStartRef = useRef<{ distance: number; zoom: number } | null>(null);
+    const pinchStartRef = useRef<{
+        distance: number;
+        zoom: number;
+        lastZoom: number;
+        centerX: number;
+        centerY: number;
+    } | null>(null);
     const ratingFlashTokenRef = useRef(0);
     const ratingFlashTimerRef = useRef<number | null>(null);
     const [ratingFlash, setRatingFlash] = useState<{ value: number; token: number } | null>(null);
     const variantFlashTokenRef = useRef(0);
     const variantFlashTimerRef = useRef<number | null>(null);
     const prevVariantLabelRef = useRef<"RAW" | "JPEG" | undefined>(undefined);
-    const [variantFlash, setVariantFlash] = useState<{ value: string; token: number } | null>(
-        null,
-    );
+    const [variantFlash, setVariantFlash] = useState<{ value: string; token: number } | null>(null);
     const prevImagePathRef = useRef<string | null>(null);
     const prevImageKeyRef = useRef<string | null>(null);
     const controlsHideTimerRef = useRef<number | null>(null);
@@ -162,12 +168,7 @@ export function Lightbox({
                 left = rect.left;
                 top = rect.top + (rect.height - h) / 2;
             }
-            return (
-                clientX >= left &&
-                clientX <= left + w &&
-                clientY >= top &&
-                clientY <= top + h
-            );
+            return clientX >= left && clientX <= left + w && clientY >= top && clientY <= top + h;
         },
         [naturalSize],
     );
@@ -330,9 +331,17 @@ export function Lightbox({
 
         const onStart = (e: TouchEvent) => {
             if (e.touches.length === 2) {
+                const scroll = scrollRef.current;
+                if (!scroll) return;
+                const rect = scroll.getBoundingClientRect();
+                const centerX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+                const centerY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
                 pinchStartRef.current = {
-                    distance: dist(e.touches),
+                    distance: Math.max(dist(e.touches), 0.001),
                     zoom: zoomRef.current,
+                    lastZoom: zoomRef.current,
+                    centerX,
+                    centerY,
                 };
             }
         };
@@ -344,16 +353,28 @@ export function Lightbox({
                 if (!scroll) return;
                 const start = pinchStartRef.current;
                 const rawScale = dist(e.touches) / start.distance;
-                const scale = 1 + (rawScale - 1) * 0.4;
+                const scale = 1 + (rawScale - 1) * PINCH_ZOOM_SENSITIVITY;
                 const newZoom = clampZoom(start.zoom * scale);
 
                 const rect = scroll.getBoundingClientRect();
-                const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
-                const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+                const rawCx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+                const rawCy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
 
-                const old = zoomRef.current;
+                // Smooth pinch anchor point to reduce micro-jitter from touch input noise.
+                const cx = start.centerX + (rawCx - start.centerX) * PINCH_CENTER_SMOOTHING;
+                const cy = start.centerY + (rawCy - start.centerY) * PINCH_CENTER_SMOOTHING;
+
+                const old = start.lastZoom;
+                if (Math.abs(newZoom - old) < 0.0001) {
+                    start.centerX = cx;
+                    start.centerY = cy;
+                    return;
+                }
                 setZoom(newZoom);
                 adjustScrollForZoom(old, newZoom, cx, cy);
+                start.lastZoom = newZoom;
+                start.centerX = cx;
+                start.centerY = cy;
             }
         };
 

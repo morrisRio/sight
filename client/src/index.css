@@ -169,6 +169,55 @@ body {
     position: relative;
 }
 
+.meta-toggle {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    z-index: 3;
+    width: 24px;
+    height: 24px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: rgba(10, 10, 10, 0.8);
+    color: var(--text-dim);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.meta-toggle.active {
+    color: #0b0b0b;
+    background: #9f9f9f;
+    border-color: #9f9f9f;
+}
+
+.meta-panel {
+    position: absolute;
+    top: 42px;
+    right: 12px;
+    z-index: 3;
+    min-width: 260px;
+    max-width: 360px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: rgba(8, 8, 8, 0.88);
+    color: var(--text);
+    font-size: 12px;
+}
+
+.meta-title {
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+}
+
+.meta-line {
+    line-height: 1.45;
+}
+
 .variant-toggle {
     position: absolute;
     top: 12px;

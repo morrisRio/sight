@@ -37,6 +37,16 @@ export interface FolderContents {
     images: ImageItem[];
 }
 
+export interface ImageMetadata {
+    camera: string | null;
+    lens: string | null;
+    aperture: string | null;
+    shutter: string | null;
+    iso: string | null;
+    focalLength: string | null;
+    capturedAt: string | null;
+}
+
 export async function fetchFolder(folderPath: string): Promise<FolderContents> {
     const res = await fetch(`${BASE}/folders?path=${encodeURIComponent(folderPath)}`);
     if (!res.ok) throw new Error(await res.text());
@@ -53,6 +63,12 @@ export function fullImageUrl(absolutePath: string): string {
 
 export function lightboxFullImageUrl(absolutePath: string): string {
     return `${BASE}/image/lightbox-full?path=${encodeURIComponent(absolutePath)}`;
+}
+
+export async function fetchImageMetadata(absolutePath: string): Promise<ImageMetadata> {
+    const res = await fetch(`${BASE}/image/metadata?path=${encodeURIComponent(absolutePath)}`);
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
 }
 
 export async function setRating(filePath: string, rating: number): Promise<void> {

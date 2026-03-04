@@ -63,6 +63,7 @@ export default function App() {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [lightboxOpen, setLightboxOpen] = useState(false);
+    const [metadataOpen, setMetadataOpen] = useState(false);
     const [stripHeight, setStripHeight] = useState(() => {
         try {
             const stored = localStorage.getItem(STRIP_HEIGHT_STORAGE_KEY);
@@ -89,6 +90,7 @@ export default function App() {
             setSelectedIndex(0);
             setSelectedForCopy(new Set());
             setSelectionAnchorIndex(null);
+            setMetadataOpen(false);
             setStackVariantByKey({});
         } catch (err: any) {
             setError(err.message);
@@ -412,6 +414,8 @@ export default function App() {
                         selectedIndex={selectedIndex}
                         onSetStackVariant={handleSetStackVariant}
                         onOpenLightbox={() => setLightboxOpen(true)}
+                        metadataOpen={metadataOpen}
+                        onToggleMetadata={() => setMetadataOpen((prev) => !prev)}
                     />
                 )}
                 {lightboxOpen && selectedItem?.type === "image" && (
