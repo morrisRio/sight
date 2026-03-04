@@ -1,36 +1,95 @@
-import {
-    useCallback,
-    useEffect,
-    useRef,
-    useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fullImageUrl } from "../api/client";
 
-const ZOOM_MIN = 0.1;
-const ZOOM_MAX = 4;
-const ZOOM_STEP = 0.25;
-const WHEEL_SENSITIVITY = 0.002;
+const ZOOM_MIN = 0.25;
+const ZOOM_MAX = 8;
+const ZOOM_STEP = 0.5;
+const WHEEL_ZOOM_STEP = 0.05;
+const DOUBLE_CLICK_MS = 300;
+const PAN_EDGE_FRACTION = 0.2;
 
 interface LightboxProps {
     imagePath: string;
     imageName: string;
+    onRate: (rating: number) => void;
     onClose: () => void;
 }
 
-export function Lightbox({ imagePath, imageName, onClose }: LightboxProps) {
+export function Lightbox({ imagePath, imageName, onRate, onClose }: LightboxProps) {
     const containerRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
     const imgRef = useRef<HTMLImageElement>(null);
+
     const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
     const [zoom, setZoom] = useState(1);
-    const [fitMode, setFitMode] = useState(true);
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null);
+    const zoomRef = useRef(1);
+    zoomRef.current = zoom;
+
+    const lastMouseDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
+    const pinchStartRef = useRef<{ distance: number; zoom: number } | null>(null);
+    const ratingFlashTokenRef = useRef(0);
+    const ratingFlashTimerRef = useRef<number | null>(null);
+    const [ratingFlash, setRatingFlash] = useState<{ value: number; token: number } | null>(null);
+
+    const getFitScale = useCallback(() => {
+        const scroll = scrollRef.current;
+        if (!scroll || !naturalSize) return 1;
+        const vw = scroll.clientWidth;
+        const vh = scroll.clientHeight;
+        return Math.min(vw / naturalSize.w, vh / naturalSize.h, 1);
+    }, [naturalSize]);
+
+    const getPixelZoom = useCallback(() => {
+        const fit = getFitScale();
+        return fit > 0 ? 1 / fit : 1;
+    }, [getFitScale]);
+
+    const getDisplaySize = useCallback(() => {
+        if (!naturalSize) return { w: 0, h: 0 };
+        const fit = getFitScale();
+        return {
+            w: naturalSize.w * fit * zoom,
+            h: naturalSize.h * fit * zoom,
+        };
+    }, [naturalSize, zoom, getFitScale]);
+
+    const clampZoom = (z: number) => Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+
+    /** True if (clientX, clientY) is within the actual rendered image (not the letterbox). */
+    const isClickOnRenderedImage = useCallback(
+        (clientX: number, clientY: number): boolean => {
+            const img = imgRef.current;
+            if (!img || !naturalSize) return false;
+            const rect = img.getBoundingClientRect();
+            const ar = naturalSize.w / naturalSize.h;
+            const boxAr = rect.width / rect.height;
+            let w: number, h: number, left: number, top: number;
+            if (boxAr > ar) {
+                h = rect.height;
+                w = h * ar;
+                left = rect.left + (rect.width - w) / 2;
+                top = rect.top;
+            } else {
+                w = rect.width;
+                h = w / ar;
+                left = rect.left;
+                top = rect.top + (rect.height - h) / 2;
+            }
+            return (
+                clientX >= left &&
+                clientX <= left + w &&
+                clientY >= top &&
+                clientY <= top + h
+            );
+        },
+        [naturalSize],
+    );
+
+    // --- Image load ---
 
     const onLoad = useCallback(() => {
         const img = imgRef.current;
-        if (img) {
-            setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
-        }
+        if (img) setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
     }, []);
 
     useEffect(() => {
@@ -38,25 +97,52 @@ export function Lightbox({ imagePath, imageName, onClose }: LightboxProps) {
         if (img?.complete && img.naturalWidth) {
             setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
         }
+        setZoom(1);
     }, [imagePath]);
 
-    const applyZoom = useCallback((delta: number) => {
-        setZoom((z) => {
-            const next = z * (1 - delta * WHEEL_SENSITIVITY);
-            return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, next));
-        });
-        setFitMode(false);
+    useEffect(() => {
+        return () => {
+            if (ratingFlashTimerRef.current !== null) {
+                window.clearTimeout(ratingFlashTimerRef.current);
+            }
+        };
     }, []);
 
-    const handleWheel = useCallback(
-        (e: React.WheelEvent) => {
-            if (e.ctrlKey || e.metaKey) {
-                e.preventDefault();
-                applyZoom(e.deltaY);
-            }
+    // --- Zoom helpers ---
+
+    const adjustScrollForZoom = useCallback(
+        (oldZoom: number, newZoom: number, cx: number, cy: number) => {
+            const scroll = scrollRef.current;
+            if (!scroll) return;
+            requestAnimationFrame(() => {
+                const ratio = newZoom / oldZoom;
+                const newLeft = (scroll.scrollLeft + cx) * ratio - cx;
+                const newTop = (scroll.scrollTop + cy) * ratio - cy;
+                const maxX = Math.max(0, scroll.scrollWidth - scroll.clientWidth);
+                const maxY = Math.max(0, scroll.scrollHeight - scroll.clientHeight);
+                scroll.scrollLeft = Math.max(0, Math.min(maxX, newLeft));
+                scroll.scrollTop = Math.max(0, Math.min(maxY, newTop));
+            });
         },
-        [applyZoom],
+        [],
     );
+
+    const zoomBy = useCallback(
+        (delta: number, cx?: number, cy?: number) => {
+            const scroll = scrollRef.current;
+            if (!scroll) return;
+            const old = zoomRef.current;
+            const next = clampZoom(old + delta);
+            if (next === old) return;
+            const centerX = cx ?? scroll.clientWidth / 2;
+            const centerY = cy ?? scroll.clientHeight / 2;
+            setZoom(next);
+            adjustScrollForZoom(old, next, centerX, centerY);
+        },
+        [adjustScrollForZoom],
+    );
+
+    // --- Wheel (trackpad pinch + Cmd+scroll) ---
 
     useEffect(() => {
         const el = containerRef.current;
@@ -64,156 +150,209 @@ export function Lightbox({ imagePath, imageName, onClose }: LightboxProps) {
         const handler = (e: WheelEvent) => {
             if (e.ctrlKey || e.metaKey) {
                 e.preventDefault();
-                applyZoom(e.deltaY);
+                e.stopPropagation();
+                const scroll = scrollRef.current;
+                if (!scroll) return;
+                const rect = scroll.getBoundingClientRect();
+                const cx = e.clientX - rect.left;
+                const cy = e.clientY - rect.top;
+                const step = e.deltaY > 0 ? -WHEEL_ZOOM_STEP : WHEEL_ZOOM_STEP;
+                zoomBy(step, cx, cy);
             }
         };
         el.addEventListener("wheel", handler, { passive: false });
         return () => el.removeEventListener("wheel", handler);
-    }, [applyZoom]);
+    }, [zoomBy]);
 
-    const handleKeyDown = useCallback(
-        (e: KeyboardEvent) => {
-            if (e.key === "Escape" || e.key === " ") {
-                e.preventDefault();
-                onClose();
-            }
-        },
-        [onClose],
-    );
+    // --- Touch pinch ---
 
     useEffect(() => {
-        window.addEventListener("keydown", handleKeyDown);
-        return () => window.removeEventListener("keydown", handleKeyDown);
-    }, [handleKeyDown]);
+        const el = containerRef.current;
+        if (!el) return;
+
+        const dist = (t: TouchList) => {
+            if (t.length < 2) return 0;
+            return Math.hypot(t[1].clientX - t[0].clientX, t[1].clientY - t[0].clientY);
+        };
+
+        const onStart = (e: TouchEvent) => {
+            if (e.touches.length === 2) {
+                pinchStartRef.current = {
+                    distance: dist(e.touches),
+                    zoom: zoomRef.current,
+                };
+            }
+        };
+
+        const onMove = (e: TouchEvent) => {
+            if (e.touches.length === 2 && pinchStartRef.current) {
+                e.preventDefault();
+                const scroll = scrollRef.current;
+                if (!scroll) return;
+                const start = pinchStartRef.current;
+                const rawScale = dist(e.touches) / start.distance;
+                const scale = 1 + (rawScale - 1) * 0.4;
+                const newZoom = clampZoom(start.zoom * scale);
+
+                const rect = scroll.getBoundingClientRect();
+                const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - rect.left;
+                const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - rect.top;
+
+                const old = zoomRef.current;
+                setZoom(newZoom);
+                adjustScrollForZoom(old, newZoom, cx, cy);
+            }
+        };
+
+        const onEnd = (e: TouchEvent) => {
+            if (e.touches.length < 2) pinchStartRef.current = null;
+        };
+
+        el.addEventListener("touchstart", onStart, { passive: true });
+        el.addEventListener("touchmove", onMove, { passive: false });
+        el.addEventListener("touchend", onEnd, { passive: true });
+        el.addEventListener("touchcancel", onEnd, { passive: true });
+        return () => {
+            el.removeEventListener("touchstart", onStart);
+            el.removeEventListener("touchmove", onMove);
+            el.removeEventListener("touchend", onEnd);
+            el.removeEventListener("touchcancel", onEnd);
+        };
+    }, [adjustScrollForZoom]);
+
+    // --- Mouse-driven pan ---
 
     const handleMouseMove = useCallback(
         (e: React.MouseEvent) => {
-            const container = containerRef.current;
             const scroll = scrollRef.current;
-            if (!container || !scroll || fitMode || !naturalSize) return;
+            if (!scroll || zoom <= 1) return;
 
-            const rect = container.getBoundingClientRect();
+            const rect = scroll.getBoundingClientRect();
             const x = e.clientX - rect.left;
             const y = e.clientY - rect.top;
+            const vw = scroll.clientWidth;
+            const vh = scroll.clientHeight;
+            const maxX = Math.max(0, scroll.scrollWidth - vw);
+            const maxY = Math.max(0, scroll.scrollHeight - vh);
 
-            const maxScrollX = Math.max(0, naturalSize.w * zoom - rect.width);
-            const maxScrollY = Math.max(0, naturalSize.h * zoom - rect.height);
+            const edge = PAN_EDGE_FRACTION;
+            const range = 1 - 2 * edge;
+            const tx = Math.max(0, Math.min(1, (x / vw - edge) / range));
+            const ty = Math.max(0, Math.min(1, (y / vh - edge) / range));
 
-            if (maxScrollX > 0 || maxScrollY > 0) {
-                const targetScrollX =
-                    maxScrollX > 0 ? (x / rect.width) * maxScrollX : 0;
-                const targetScrollY =
-                    maxScrollY > 0 ? (y / rect.height) * maxScrollY : 0;
-                scroll.scrollLeft = Math.max(0, Math.min(maxScrollX, targetScrollX));
-                scroll.scrollTop = Math.max(0, Math.min(maxScrollY, targetScrollY));
-            }
+            if (maxX > 0) scroll.scrollLeft = tx * maxX;
+            if (maxY > 0) scroll.scrollTop = ty * maxY;
         },
-        [fitMode, naturalSize, zoom],
+        [zoom],
     );
 
-    const handleMouseLeave = useCallback(() => {}, []);
+    // --- Mouse down: zoom in immediately; double-click within 300ms resets ---
 
-    const handleMouseDown = useCallback((e: React.MouseEvent) => {
-        const target = e.target as HTMLElement;
-        if (target.closest(".lightbox-zoom-controls") || target.closest(".lightbox-close"))
-            return;
-        mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
-    }, []);
-
-    const handleClick = useCallback(
+    const handleMouseDown = useCallback(
         (e: React.MouseEvent) => {
-            const target = e.target as HTMLElement;
-            if (target.closest(".lightbox-zoom-controls") || target.closest(".lightbox-close"))
-                return;
+            const t = e.target as HTMLElement;
+            if (t.closest(".lightbox-zoom-controls") || t.closest(".lightbox-close")) return;
+            if (!isClickOnRenderedImage(e.clientX, e.clientY)) return; // only zoom when clicking on image
 
-            const down = mouseDownPosRef.current;
-            mouseDownPosRef.current = null;
+            const now = Date.now();
+            const prev = lastMouseDownRef.current;
+
             if (
-                down &&
-                (Math.abs(e.clientX - down.x) > 5 || Math.abs(e.clientY - down.y) > 5)
+                prev &&
+                now - prev.time < DOUBLE_CLICK_MS &&
+                Math.abs(e.clientX - prev.x) < 10 &&
+                Math.abs(e.clientY - prev.y) < 10
             ) {
-                return;
-            }
-
-            if (fitMode) {
-                setFitMode(false);
+                lastMouseDownRef.current = null;
                 setZoom(1);
             } else {
-                setFitMode(true);
-                setZoom(1);
+                lastMouseDownRef.current = { x: e.clientX, y: e.clientY, time: now };
+                if (zoomRef.current <= 1) {
+                    setZoom(clampZoom(getPixelZoom() + ZOOM_STEP));
+                } else {
+                    zoomBy(ZOOM_STEP);
+                }
             }
         },
-        [fitMode],
+        [getPixelZoom, zoomBy, isClickOnRenderedImage],
     );
 
-    const handleZoomIn = useCallback(() => {
-        setZoom((z) => Math.min(ZOOM_MAX, z + ZOOM_STEP));
-        setFitMode(false);
-    }, []);
+    // --- Keyboard ---
 
-    const handleZoomOut = useCallback(() => {
-        setZoom((z) => {
-            const next = z - ZOOM_STEP;
-            if (next <= 0.5) {
-                setFitMode(true);
-                return 1;
+    useEffect(() => {
+        const handler = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey) {
+                const num = parseInt(e.key, 10);
+                if (num >= 0 && num <= 5) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onRate(num);
+                    ratingFlashTokenRef.current += 1;
+                    setRatingFlash({ value: num, token: ratingFlashTokenRef.current });
+                    if (ratingFlashTimerRef.current !== null) {
+                        window.clearTimeout(ratingFlashTimerRef.current);
+                    }
+                    ratingFlashTimerRef.current = window.setTimeout(() => {
+                        setRatingFlash(null);
+                    }, 1100);
+                }
+                return;
             }
-            return Math.max(ZOOM_MIN, next);
-        });
-    }, []);
+            if (e.key === "Escape" || e.key === " ") {
+                e.preventDefault();
+                onClose();
+            } else if (e.key === "=" || e.key === "+") {
+                e.preventDefault();
+                zoomBy(ZOOM_STEP);
+            } else if (e.key === "-") {
+                e.preventDefault();
+                zoomBy(-ZOOM_STEP);
+            }
+        };
+        window.addEventListener("keydown", handler);
+        return () => window.removeEventListener("keydown", handler);
+    }, [onClose, onRate, zoomBy]);
 
-    const handleResetZoom = useCallback(() => {
-        setFitMode(true);
-        setZoom(1);
-    }, []);
+    // --- Render ---
 
-    const displayWidth = naturalSize && !fitMode ? naturalSize.w * zoom : undefined;
-    const displayHeight = naturalSize && !fitMode ? naturalSize.h * zoom : undefined;
+    const { w: dw, h: dh } = getDisplaySize();
 
     return (
         <div
             ref={containerRef}
             className="lightbox"
             onMouseMove={handleMouseMove}
-            onMouseLeave={handleMouseLeave}
             onMouseDown={handleMouseDown}
-            onClick={handleClick}
-            onWheel={handleWheel}
+            onClick={(e) => {
+                const t = e.target as HTMLElement;
+                if (e.detail > 1) return; // Ignore double-click sequences on backdrop.
+                if (t.closest(".lightbox-zoom-controls") || t.closest(".lightbox-close")) return;
+                if (isClickOnRenderedImage(e.clientX, e.clientY)) return; // keep zoom behavior on image
+                onClose();
+            }}
         >
-            <div
-                ref={scrollRef}
-                className={`lightbox-scroll ${fitMode ? "lightbox-fit" : ""}`}
-            >
-                <img
-                    ref={imgRef}
-                    key={imagePath}
-                    className="lightbox-image"
-                    src={fullImageUrl(imagePath)}
-                    alt={imageName}
-                    onLoad={onLoad}
-                    draggable={false}
-                    style={
-                        fitMode
-                            ? undefined
-                            : {
-                                  width: displayWidth,
-                                  height: displayHeight,
-                                  maxWidth: "none",
-                                  maxHeight: "none",
-                                  objectFit: "none",
-                              }
-                    }
-                />
+            <div ref={scrollRef} className="lightbox-scroll">
+                <div
+                    className="lightbox-content"
+                    style={{ width: dw || undefined, height: dh || undefined }}
+                >
+                    <img
+                        ref={imgRef}
+                        key={imagePath}
+                        className="lightbox-image"
+                        src={fullImageUrl(imagePath)}
+                        alt={imageName}
+                        onLoad={onLoad}
+                        draggable={false}
+                    />
+                </div>
             </div>
 
-            <div
-                className="lightbox-zoom-controls"
-                onClick={(e) => e.stopPropagation()}
-            >
+            <div className="lightbox-zoom-controls" onClick={(e) => e.stopPropagation()}>
                 <button
                     type="button"
                     className="lightbox-zoom-btn"
-                    onClick={handleZoomOut}
+                    onClick={() => zoomBy(-ZOOM_STEP)}
                     title="Zoom out"
                 >
                     −
@@ -221,7 +360,7 @@ export function Lightbox({ imagePath, imageName, onClose }: LightboxProps) {
                 <button
                     type="button"
                     className="lightbox-zoom-btn"
-                    onClick={handleResetZoom}
+                    onClick={() => setZoom(1)}
                     title="Reset zoom"
                 >
                     ⊡
@@ -229,7 +368,7 @@ export function Lightbox({ imagePath, imageName, onClose }: LightboxProps) {
                 <button
                     type="button"
                     className="lightbox-zoom-btn"
-                    onClick={handleZoomIn}
+                    onClick={() => zoomBy(ZOOM_STEP)}
                     title="Zoom in"
                 >
                     +
@@ -247,6 +386,13 @@ export function Lightbox({ imagePath, imageName, onClose }: LightboxProps) {
             >
                 ✕
             </button>
+
+            {ratingFlash && (
+                <div key={ratingFlash.token} className="lightbox-rating-flash">
+                    {"★".repeat(ratingFlash.value)}
+                    {"☆".repeat(5 - ratingFlash.value)}
+                </div>
+            )}
         </div>
     );
 }

@@ -293,7 +293,7 @@ export default function App() {
             setSelectedIndex((prev) => Math.min(filteredItems.length - 1, prev + 1));
         },
         onRate: (r) => {
-            if (isPathInputFocused()) return;
+            if (isPathInputFocused() || lightboxOpen) return;
             handleRate(r);
         },
         onEnter: () => {
@@ -335,6 +335,7 @@ export default function App() {
                                 : (selectedItem as ImageItem).absolutePath
                         }
                         imageName={(selectedItem as ImageItem).fileName}
+                        onRate={handleRate}
                         onClose={() => setLightboxOpen(false)}
                     />
                 )}
