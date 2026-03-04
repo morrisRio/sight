@@ -11,11 +11,12 @@ const PAN_EDGE_FRACTION = 0.2;
 interface LightboxProps {
     imagePath: string;
     imageName: string;
+    variantLabel?: "RAW" | "JPEG";
     onRate: (rating: number) => void;
     onClose: () => void;
 }
 
-export function Lightbox({ imagePath, imageName, onRate, onClose }: LightboxProps) {
+export function Lightbox({ imagePath, imageName, variantLabel, onRate, onClose }: LightboxProps) {
     const containerRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
     const imgRef = useRef<HTMLImageElement>(null);
@@ -30,6 +31,12 @@ export function Lightbox({ imagePath, imageName, onRate, onClose }: LightboxProp
     const ratingFlashTokenRef = useRef(0);
     const ratingFlashTimerRef = useRef<number | null>(null);
     const [ratingFlash, setRatingFlash] = useState<{ value: number; token: number } | null>(null);
+    const variantFlashTokenRef = useRef(0);
+    const variantFlashTimerRef = useRef<number | null>(null);
+    const prevVariantLabelRef = useRef<"RAW" | "JPEG" | undefined>(undefined);
+    const [variantFlash, setVariantFlash] = useState<{ value: "RAW" | "JPEG"; token: number } | null>(
+        null,
+    );
 
     const getFitScale = useCallback(() => {
         const scroll = scrollRef.current;
@@ -105,8 +112,26 @@ export function Lightbox({ imagePath, imageName, onRate, onClose }: LightboxProp
             if (ratingFlashTimerRef.current !== null) {
                 window.clearTimeout(ratingFlashTimerRef.current);
             }
+            if (variantFlashTimerRef.current !== null) {
+                window.clearTimeout(variantFlashTimerRef.current);
+            }
         };
     }, []);
+
+    useEffect(() => {
+        const prev = prevVariantLabelRef.current;
+        if (prev && variantLabel && prev !== variantLabel) {
+            variantFlashTokenRef.current += 1;
+            setVariantFlash({ value: variantLabel, token: variantFlashTokenRef.current });
+            if (variantFlashTimerRef.current !== null) {
+                window.clearTimeout(variantFlashTimerRef.current);
+            }
+            variantFlashTimerRef.current = window.setTimeout(() => {
+                setVariantFlash(null);
+            }, 1100);
+        }
+        prevVariantLabelRef.current = variantLabel;
+    }, [variantLabel]);
 
     // --- Zoom helpers ---
 
@@ -391,6 +416,12 @@ export function Lightbox({ imagePath, imageName, onRate, onClose }: LightboxProp
                 <div key={ratingFlash.token} className="lightbox-rating-flash">
                     {"★".repeat(ratingFlash.value)}
                     {"☆".repeat(5 - ratingFlash.value)}
+                </div>
+            )}
+
+            {variantFlash && (
+                <div key={variantFlash.token} className="lightbox-variant-flash">
+                    {variantFlash.value}
                 </div>
             )}
         </div>

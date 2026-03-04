@@ -3,7 +3,6 @@ import { PathViewer } from "./components/PathViewer";
 import { BrowserStrip } from "./components/BrowserStrip";
 import { ImageViewer } from "./components/ImageViewer";
 import { Lightbox } from "./components/Lightbox";
-import { RatingFilterBar } from "./components/RatingFilterBar";
 import { SelectionBar } from "./components/SelectionBar";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import {
@@ -304,6 +303,23 @@ export default function App() {
             if (isPathInputFocused()) return;
             setSelectedIndex((prev) => Math.min(filteredItems.length - 1, prev + 1));
         },
+        onUp: () => {
+            if (isPathInputFocused()) return;
+            if (lightboxOpen) {
+                if (selectedItem?.type !== "image" || !selectedItem.stack) return;
+                const nextVariant =
+                    selectedItem.stack.activeVariant === "raw" ? "jpeg" : "raw";
+                handleSetStackVariant(selectedItem.stack.key, nextVariant);
+                return;
+            }
+            if (selectedItem?.type === "image") {
+                setLightboxOpen(true);
+            }
+        },
+        onDown: () => {
+            if (isPathInputFocused() || !lightboxOpen) return;
+            setLightboxOpen(false);
+        },
         onRate: (r) => {
             if (isPathInputFocused() || lightboxOpen) return;
             handleRate(r);
@@ -347,6 +363,13 @@ export default function App() {
                                 : (selectedItem as ImageItem).absolutePath
                         }
                         imageName={(selectedItem as ImageItem).fileName}
+                        variantLabel={
+                            (selectedItem as ImageItem).stack
+                                ? (selectedItem as ImageItem).stack!.activeVariant === "raw"
+                                    ? "RAW"
+                                    : "JPEG"
+                                : undefined
+                        }
                         onRate={handleRate}
                         onClose={() => setLightboxOpen(false)}
                     />
@@ -356,11 +379,11 @@ export default function App() {
             <SelectionBar
                 selectedCount={selectedForCopy.size}
                 selectedPaths={selectedForCopy}
+                filterRating={filterRating}
+                onFilterChange={setFilterRating}
                 onSelectAll={handleSelectAllFiltered}
                 onClearSelection={handleClearSelection}
             />
-
-            <RatingFilterBar filterRating={filterRating} onFilterChange={setFilterRating} />
 
             <div
                 className="browser-strip-wrapper"

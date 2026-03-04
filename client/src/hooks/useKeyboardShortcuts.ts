@@ -3,6 +3,8 @@ import { useEffect } from "react";
 interface ShortcutHandlers {
   onLeft: () => void;
   onRight: () => void;
+  onUp?: () => void;
+  onDown?: () => void;
   onRate: (rating: number) => void;
   onEnter: () => void;
   onSpace?: () => void;
@@ -11,6 +13,8 @@ interface ShortcutHandlers {
 export function useKeyboardShortcuts({
   onLeft,
   onRight,
+  onUp,
+  onDown,
   onRate,
   onEnter,
   onSpace,
@@ -25,6 +29,16 @@ export function useKeyboardShortcuts({
       if (e.key === "ArrowRight") {
         e.preventDefault();
         onRight();
+        return;
+      }
+      if (e.key === "ArrowUp" && onUp) {
+        e.preventDefault();
+        onUp();
+        return;
+      }
+      if (e.key === "ArrowDown" && onDown) {
+        e.preventDefault();
+        onDown();
         return;
       }
       if (e.key === "Enter") {
@@ -48,5 +62,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onLeft, onRight, onRate, onEnter, onSpace]);
+  }, [onLeft, onRight, onUp, onDown, onRate, onEnter, onSpace]);
 }
