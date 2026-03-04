@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { PathViewer } from "./components/PathViewer";
 import { BrowserStrip } from "./components/BrowserStrip";
 import { ImageViewer } from "./components/ImageViewer";
@@ -15,6 +15,10 @@ import {
 
 const DEFAULT_PATH = "/";
 const LAST_PATH_STORAGE_KEY = "bridge-mvp:last-path";
+const STRIP_HEIGHT_STORAGE_KEY = "bridge-mvp:strip-height";
+const STRIP_HEIGHT_DEFAULT = 110;
+const STRIP_HEIGHT_MIN = 80;
+const STRIP_HEIGHT_MAX = 400;
 const JPEG_EXTENSIONS = new Set([".jpg", ".jpeg"]);
 const RAW_EXTENSIONS = new Set([
     ".rw2",
@@ -48,6 +52,16 @@ export default function App() {
     const [stackVariantByKey, setStackVariantByKey] = useState<Record<string, "jpeg" | "raw">>({});
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [stripHeight, setStripHeight] = useState(() => {
+        try {
+            const stored = localStorage.getItem(STRIP_HEIGHT_STORAGE_KEY);
+            if (stored) {
+                const n = parseInt(stored, 10);
+                if (!isNaN(n) && n >= STRIP_HEIGHT_MIN && n <= STRIP_HEIGHT_MAX) return n;
+            }
+        } catch {}
+        return STRIP_HEIGHT_DEFAULT;
+    });
 
     const loadFolder = useCallback(async (p: string) => {
         setLoading(true);
@@ -223,6 +237,45 @@ export default function App() {
         setSelectedForCopy(new Set());
     }, []);
 
+    const stripHeightRef = useRef(stripHeight);
+    stripHeightRef.current = stripHeight;
+
+    const handleStripResizeStart = useCallback(
+        (e: React.MouseEvent) => {
+            e.preventDefault();
+            const startY = e.clientY;
+            const startHeight = stripHeightRef.current;
+
+            const onMove = (moveEvent: MouseEvent) => {
+                const dy = startY - moveEvent.clientY;
+                const next = Math.max(
+                    STRIP_HEIGHT_MIN,
+                    Math.min(STRIP_HEIGHT_MAX, startHeight + dy),
+                );
+                setStripHeight(next);
+            };
+
+            const onUp = () => {
+                document.removeEventListener("mousemove", onMove);
+                document.removeEventListener("mouseup", onUp);
+                document.body.style.cursor = "";
+                document.body.style.userSelect = "";
+                try {
+                    localStorage.setItem(
+                        STRIP_HEIGHT_STORAGE_KEY,
+                        String(stripHeightRef.current),
+                    );
+                } catch {}
+            };
+
+            document.body.style.cursor = "ns-resize";
+            document.body.style.userSelect = "none";
+            document.addEventListener("mousemove", onMove);
+            document.addEventListener("mouseup", onUp);
+        },
+        [],
+    );
+
     const isPathInputFocused = useCallback(() => {
         const el = document.activeElement;
         return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
@@ -273,13 +326,23 @@ export default function App() {
 
             <RatingFilterBar filterRating={filterRating} onFilterChange={setFilterRating} />
 
-            <BrowserStrip
-                items={filteredItems}
-                selectedIndex={selectedIndex}
-                selectedForCopy={selectedForCopy}
-                onSelect={handleSelect}
-                onToggleSelect={handleToggleSelect}
-            />
+            <div
+                className="browser-strip-wrapper"
+                style={{ height: stripHeight }}
+            >
+                <div
+                    className="browser-strip-resize-handle"
+                    onMouseDown={handleStripResizeStart}
+                    title="Drag to resize"
+                />
+                <BrowserStrip
+                    items={filteredItems}
+                    selectedIndex={selectedIndex}
+                    selectedForCopy={selectedForCopy}
+                    onSelect={handleSelect}
+                    onToggleSelect={handleToggleSelect}
+                />
+            </div>
 
             <PathViewer
                 currentPath={currentPath}

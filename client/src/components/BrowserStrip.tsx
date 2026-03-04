@@ -127,12 +127,14 @@ const StripItem = memo(
       : img.fileName;
     return (
       <div className={classes} ref={ref} onClick={handleClick}>
-        <img
-          className="strip-thumb"
-          src={thumbnailUrl(thumbPath)}
-          alt={img.fileName}
-          loading="lazy"
-        />
+        <div className="strip-thumb-wrap">
+          <img
+            className="strip-thumb"
+            src={thumbnailUrl(thumbPath)}
+            alt={img.fileName}
+            loading="lazy"
+          />
+        </div>
         {img.rating > 0 && <div className="rating-badge">{img.rating}</div>}
         {img.stack && <div className="stack-badge">RAW+JPG</div>}
         <div className="strip-label">{displayLabel}</div>
