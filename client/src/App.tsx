@@ -175,6 +175,42 @@ export default function App() {
         return items;
     }, [folderData, stackVariantByKey]);
 
+    const stackedCompanionByPath = useMemo(() => {
+        const map = new Map<string, string>();
+        if (!folderData) return map;
+
+        const groupedByBase = new Map<string, { jpg?: ImageItem; raw?: ImageItem }>();
+        for (const img of folderData.images) {
+            const key = baseNameWithoutExt(img.fileName);
+            const group = groupedByBase.get(key) || {};
+            const ext = img.extension.toLowerCase();
+            if (!group.jpg && JPEG_EXTENSIONS.has(ext)) {
+                group.jpg = img;
+            } else if (!group.raw && RAW_EXTENSIONS.has(ext)) {
+                group.raw = img;
+            }
+            groupedByBase.set(key, group);
+        }
+
+        for (const group of groupedByBase.values()) {
+            if (!group.jpg || !group.raw) continue;
+            map.set(group.jpg.absolutePath, group.raw.absolutePath);
+            map.set(group.raw.absolutePath, group.jpg.absolutePath);
+        }
+
+        return map;
+    }, [folderData]);
+
+    const selectedTransferPaths = useMemo(() => {
+        const expanded = new Set<string>();
+        for (const path of selectedForCopy) {
+            expanded.add(path);
+            const companion = stackedCompanionByPath.get(path);
+            if (companion) expanded.add(companion);
+        }
+        return expanded;
+    }, [selectedForCopy, stackedCompanionByPath]);
+
     const filteredItems: BrowserItem[] = useMemo(() => {
         if (filterRating === 0) return allItems;
         return allItems.filter(
@@ -407,7 +443,7 @@ export default function App() {
             <SelectionBar
                 currentPath={currentPath}
                 selectedCount={selectedForCopy.size}
-                selectedPaths={selectedForCopy}
+                selectedPaths={selectedTransferPaths}
                 filterRating={filterRating}
                 onFilterChange={setFilterRating}
                 onSelectAll={handleSelectAllFiltered}
