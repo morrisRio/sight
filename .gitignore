@@ -1,2 +1,13 @@
 node_modules
 .pnpm-store
+
+# Build Artifacts
+client/dist
+server/dist
+client/src-tauri/target
+client/src-tauri/binaries
+
+# Env files
+.env
+client/.env
+server/.env

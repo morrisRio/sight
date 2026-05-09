@@ -20,7 +20,7 @@ app.use("/api/image", imagesRouter);
 app.use("/api/rating", ratingsRouter);
 app.use("/api/copy", copyRouter);
 
-app.listen(PORT, () => {
+app.listen(PORT as number, '0.0.0.0', () => {
   console.log(`Bridge MVP server running on http://localhost:${PORT}`);
 });
 

@@ -2,9 +2,11 @@
   "name": "server",
   "version": "1.0.0",
   "main": "dist/index.js",
+  "bin": "dist/index.js",
   "scripts": {
     "dev": "nodemon --exec ts-node src/index.ts",
     "build": "tsc",
+    "build:binary": "bun build ./src/index.ts --compile --target bun-darwin-arm64 --outfile ../client/src-tauri/binaries/server-aarch64-apple-darwin",
     "start": "node dist/index.js"
   },
   "keywords": [],

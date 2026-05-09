@@ -1,4 +1,4 @@
-const BASE = "/api";
+const BASE = import.meta.env.DEV ? "/api" : "http://localhost:4000/api";
 
 export interface FolderItem {
     name: string;
