@@ -14,6 +14,7 @@ import {
     copyFiles,
     setFileClipboard,
     setRating as apiSetRating,
+    waitForApi,
     type FolderContents,
     type BrowserItem,
     type ImageItem,
@@ -163,8 +164,14 @@ export default function App() {
     }, []);
 
     useEffect(() => {
-        loadFolder(currentPath);
+        const startup = new AbortController();
+        setLoading(true);
+        // Wait for the API the desktop shell is still starting, then load the folder.
+        waitForApi(startup.signal).then(() => {
+            if (!startup.signal.aborted) loadFolder(currentPath);
+        });
         return () => {
+            startup.abort();
             folderAbortRef.current?.abort();
             ratingsAbortRef.current?.abort();
             cancelAllImageLoads();

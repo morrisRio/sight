@@ -1,4 +1,22 @@
-const BASE = import.meta.env.DEV ? "/api" : "http://localhost:4000/api";
+// The API listens on IPv4 only; "localhost" can resolve to ::1 first.
+const BASE = import.meta.env.DEV ? "/api" : "http://127.0.0.1:4000/api";
+
+/**
+ * The desktop shell starts the API together with the window, so the first request
+ * can arrive before the server listens. Poll the health check until it answers.
+ */
+export async function waitForApi(signal: AbortSignal, timeoutMs = 20_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!signal.aborted && Date.now() < deadline) {
+        try {
+            const res = await fetch(`${BASE}/health`, { signal });
+            if (res.ok) return;
+        } catch {
+            // Not listening yet; retry until the deadline.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+}
 
 export type CloudProvider = "icloud" | "google-drive";
 
