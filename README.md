@@ -13,6 +13,7 @@ A local photo browser inspired by Adobe Bridge. The desktop app is a Tauri shell
 - Filter the strip by a minimum rating
 - Flatten a folder to show the images of all its subfolders in one strip, up to 10,000 images. Hidden folders and libraries such as `.photoslibrary` or `.lrdata` are skipped. Flatten does nothing at `/`
 - Select images and copy, cut, or paste through the macOS clipboard, or copy/move them to another folder
+- Drop a folder on Sight's Dock or Finder icon to open it, whether Sight is running or not. Finder stays the app that opens folders on double-click
 - Open images in your editing app. Choose the app in Settings (⌘,); without one, each file opens in its default app
 - Shows iCloud Drive and Google Drive on macOS, and downloads iCloud placeholders when a file is opened
 

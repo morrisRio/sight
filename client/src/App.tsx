@@ -6,6 +6,7 @@ import { Lightbox } from "./components/Lightbox";
 import { SelectionBar } from "./components/SelectionBar";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { onFolderOpenedFromOS } from "./desktop";
 import {
     cancelServerImageQueue,
     fetchFolder,
@@ -122,6 +123,8 @@ export default function App() {
     const transferPathsRef = useRef<string[]>([]);
     const statusTimerRef = useRef<number | null>(null);
     const flattenRef = useRef(flatten);
+    const apiReadyRef = useRef(false);
+    const droppedFolderRef = useRef<string | null>(null);
     const [editorApp, setEditorApp] = useState<EditorApp | null>(loadStoredEditorApp);
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [choosingEditor, setChoosingEditor] = useState(false);
@@ -204,7 +207,12 @@ export default function App() {
         setLoading(true);
         // Wait for the API the desktop shell is still starting, then load the folder.
         waitForApi(startup.signal).then(() => {
-            if (!startup.signal.aborted) loadFolder(currentPath);
+            if (startup.signal.aborted) return;
+            apiReadyRef.current = true;
+            // A folder dropped on the app icon to launch Sight wins over the last folder.
+            const dropped = droppedFolderRef.current;
+            droppedFolderRef.current = null;
+            loadFolder(dropped ?? currentPath);
         });
         return () => {
             startup.abort();
@@ -213,6 +221,19 @@ export default function App() {
             cancelAllImageLoads();
         };
     }, []);
+
+    useEffect(
+        () =>
+            onFolderOpenedFromOS((folderPath) => {
+                setSettingsOpen(false);
+                if (apiReadyRef.current) {
+                    loadFolder(folderPath);
+                } else {
+                    droppedFolderRef.current = folderPath;
+                }
+            }),
+        [loadFolder],
+    );
 
     const allItems: BrowserItem[] = useMemo(() => {
         if (!folderData) return [];
