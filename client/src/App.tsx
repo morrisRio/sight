@@ -4,16 +4,22 @@ import { BrowserStrip } from "./components/BrowserStrip";
 import { ImageViewer } from "./components/ImageViewer";
 import { Lightbox } from "./components/Lightbox";
 import { SelectionBar } from "./components/SelectionBar";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { onFolderOpenedFromOS } from "./desktop";
 import {
     cancelServerImageQueue,
     fetchFolder,
     fetchFolderRatings,
+    openInEditor,
     pasteFileClipboard,
+    pickEditorApp,
     pickDestinationFolder,
     copyFiles,
     setFileClipboard,
     setRating as apiSetRating,
+    waitForApi,
+    type EditorApp,
     type FolderContents,
     type BrowserItem,
     type ImageItem,
@@ -23,6 +29,20 @@ import { cancelAllImageLoads, isAbortError } from "./api/imageLoader";
 const DEFAULT_PATH = "/";
 const LAST_PATH_STORAGE_KEY = "bridge-mvp:last-path";
 const STRIP_HEIGHT_STORAGE_KEY = "bridge-mvp:strip-height";
+const FLATTEN_STORAGE_KEY = "bridge-mvp:flatten";
+const EDITOR_APP_STORAGE_KEY = "bridge-mvp:editor-app";
+
+function loadStoredEditorApp(): EditorApp | null {
+    try {
+        const stored = JSON.parse(localStorage.getItem(EDITOR_APP_STORAGE_KEY) || "null");
+        if (stored && typeof stored.path === "string" && typeof stored.name === "string") {
+            return { path: stored.path, name: stored.name };
+        }
+    } catch {
+        // Missing or unreadable setting: use the default app.
+    }
+    return null;
+}
 const STRIP_HEIGHT_DEFAULT = 110;
 const STRIP_HEIGHT_MIN = 110;
 const STRIP_HEIGHT_MAX = 400;
@@ -42,6 +62,12 @@ const RAW_EXTENSIONS = new Set([
 
 function baseNameWithoutExt(fileName: string): string {
     return fileName.replace(/\.[^.]+$/, "");
+}
+
+/** JPEG and RAW stack only within one folder, so the key keeps the folder path. */
+function stackKeyFor(img: ImageItem): string {
+    const folder = img.absolutePath.slice(0, img.absolutePath.length - img.fileName.length);
+    return folder + baseNameWithoutExt(img.fileName);
 }
 
 function lightboxFormatLabelForImage(img: ImageItem): string {
@@ -72,6 +98,13 @@ export default function App() {
     const [actionStatus, setActionStatus] = useState<string | null>(null);
     const [lightboxOpen, setLightboxOpen] = useState(false);
     const [metadataOpen, setMetadataOpen] = useState(false);
+    const [flatten, setFlatten] = useState(() => {
+        try {
+            return localStorage.getItem(FLATTEN_STORAGE_KEY) === "1";
+        } catch {
+            return false;
+        }
+    });
     const [stripHeight, setStripHeight] = useState(() => {
         try {
             const stored = localStorage.getItem(STRIP_HEIGHT_STORAGE_KEY);
@@ -89,6 +122,13 @@ export default function App() {
     const manuallyRatedPathsRef = useRef<Set<string>>(new Set());
     const transferPathsRef = useRef<string[]>([]);
     const statusTimerRef = useRef<number | null>(null);
+    const flattenRef = useRef(flatten);
+    const apiReadyRef = useRef(false);
+    const droppedFolderRef = useRef<string | null>(null);
+    const [editorApp, setEditorApp] = useState<EditorApp | null>(loadStoredEditorApp);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [choosingEditor, setChoosingEditor] = useState(false);
+    const editorName = editorApp?.name ?? "default app";
 
     const loadFolder = useCallback(async (p: string) => {
         const loadId = ++loadIdRef.current;
@@ -109,7 +149,7 @@ export default function App() {
         setError(null);
 
         try {
-            const data = await fetchFolder(p, ac.signal);
+            const data = await fetchFolder(p, ac.signal, flattenRef.current);
             if (loadId !== loadIdRef.current) return;
 
             setFolderData(data);
@@ -128,7 +168,7 @@ export default function App() {
             if (data.ratingsPending) {
                 const ratingsAc = new AbortController();
                 ratingsAbortRef.current = ratingsAc;
-                fetchFolderRatings(data.currentPath, ratingsAc.signal)
+                fetchFolderRatings(data.currentPath, ratingsAc.signal, Boolean(data.recursive))
                     .then((res) => {
                         if (loadId !== loadIdRef.current) return;
                         setFolderData((prev) => {
@@ -163,13 +203,37 @@ export default function App() {
     }, []);
 
     useEffect(() => {
-        loadFolder(currentPath);
+        const startup = new AbortController();
+        setLoading(true);
+        // Wait for the API the desktop shell is still starting, then load the folder.
+        waitForApi(startup.signal).then(() => {
+            if (startup.signal.aborted) return;
+            apiReadyRef.current = true;
+            // A folder dropped on the app icon to launch Sight wins over the last folder.
+            const dropped = droppedFolderRef.current;
+            droppedFolderRef.current = null;
+            loadFolder(dropped ?? currentPath);
+        });
         return () => {
+            startup.abort();
             folderAbortRef.current?.abort();
             ratingsAbortRef.current?.abort();
             cancelAllImageLoads();
         };
     }, []);
+
+    useEffect(
+        () =>
+            onFolderOpenedFromOS((folderPath) => {
+                setSettingsOpen(false);
+                if (apiReadyRef.current) {
+                    loadFolder(folderPath);
+                } else {
+                    droppedFolderRef.current = folderPath;
+                }
+            }),
+        [loadFolder],
+    );
 
     const allItems: BrowserItem[] = useMemo(() => {
         if (!folderData) return [];
@@ -177,13 +241,16 @@ export default function App() {
         if (folderData.parentPath) {
             items.push({ absolutePath: folderData.parentPath, type: "back" });
         }
-        items.push(...folderData.folders);
+        // Flatten mode already shows the subfolders' images, so the folders themselves are hidden.
+        if (!folderData.recursive) {
+            items.push(...folderData.folders);
+        }
 
         const images = folderData.images;
         const groupedByBase = new Map<string, { jpgs: ImageItem[]; raws: ImageItem[] }>();
 
         for (const img of images) {
-            const key = baseNameWithoutExt(img.fileName);
+            const key = stackKeyFor(img);
             const existing = groupedByBase.get(key) || { jpgs: [], raws: [] };
             const ext = img.extension.toLowerCase();
             if (JPEG_EXTENSIONS.has(ext)) {
@@ -251,7 +318,7 @@ export default function App() {
 
         const groupedByBase = new Map<string, { jpg?: ImageItem; raw?: ImageItem }>();
         for (const img of folderData.images) {
-            const key = baseNameWithoutExt(img.fileName);
+            const key = stackKeyFor(img);
             const group = groupedByBase.get(key) || {};
             const ext = img.extension.toLowerCase();
             if (!group.jpg && JPEG_EXTENSIONS.has(ext)) {
@@ -353,6 +420,18 @@ export default function App() {
         },
         [selectedItem, folderData],
     );
+
+    const handleToggleFlatten = useCallback(() => {
+        const next = !flattenRef.current;
+        flattenRef.current = next;
+        setFlatten(next);
+        try {
+            localStorage.setItem(FLATTEN_STORAGE_KEY, next ? "1" : "0");
+        } catch {
+            // Ignore storage failures; the mode still applies for this session.
+        }
+        loadFolder(currentPath);
+    }, [currentPath, loadFolder]);
 
     const handleSetStackVariant = useCallback((stackKey: string, variant: "jpeg" | "raw") => {
         setStackVariantByKey((prev) => ({ ...prev, [stackKey]: variant }));
@@ -529,6 +608,71 @@ export default function App() {
         [filteredItems],
     );
 
+    const handleOpenInEditor = useCallback(async () => {
+        let files: string[];
+        if (selectedForCopy.size > 1) {
+            files = Array.from(selectedForCopy);
+        } else if (selectedItem?.type === "image") {
+            // Open the image on screen; for a RAW+JPEG stack, the variant being shown.
+            const img = selectedItem as ImageItem;
+            files = [
+                img.stack
+                    ? img.stack.activeVariant === "raw"
+                        ? img.stack.rawPath
+                        : img.stack.jpgPath
+                    : img.absolutePath,
+            ];
+        } else {
+            flashStatus("Select an image to edit");
+            return;
+        }
+        try {
+            await openInEditor(files, editorApp?.path ?? null);
+            flashStatus(
+                files.length === 1
+                    ? `Opened in ${editorName}`
+                    : `Opened ${files.length} images in ${editorName}`,
+            );
+        } catch (err: any) {
+            flashStatus(err?.message || "Could not open the images");
+        }
+    }, [selectedForCopy, selectedItem, editorApp, editorName, flashStatus]);
+
+    const handleChooseEditor = useCallback(async () => {
+        setChoosingEditor(true);
+        try {
+            const app = await pickEditorApp();
+            if (app) {
+                setEditorApp(app);
+                try {
+                    localStorage.setItem(EDITOR_APP_STORAGE_KEY, JSON.stringify(app));
+                } catch {
+                    // Ignore storage failures; the choice still applies for this session.
+                }
+            }
+        } catch (err: any) {
+            flashStatus(err?.message || "Could not choose an app");
+        } finally {
+            setChoosingEditor(false);
+        }
+    }, [flashStatus]);
+
+    const handleResetEditor = useCallback(() => {
+        setEditorApp(null);
+        try {
+            localStorage.removeItem(EDITOR_APP_STORAGE_KEY);
+        } catch {
+            // Ignore storage failures.
+        }
+    }, []);
+
+    const handleOpenSettings = useCallback(() => {
+        setLightboxOpen(false);
+        setSettingsOpen(true);
+    }, []);
+
+    const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
+
     const stripHeightRef = useRef(stripHeight);
     stripHeightRef.current = stripHeight;
 
@@ -602,6 +746,10 @@ export default function App() {
             if (isPathInputFocused() || lightboxOpen) return;
             handleRate(r);
         },
+        onFilter: (minRating) => {
+            if (isPathInputFocused() || lightboxOpen) return;
+            setFilterRating(minRating);
+        },
         onEnter: () => {
             if (isPathInputFocused()) return;
             if (selectedItem?.type === "folder" && selectedItem.available === false) {
@@ -633,6 +781,18 @@ export default function App() {
             if (isPathInputFocused()) return;
             void handlePasteClipboard();
         },
+        onEdit: () => {
+            if (isPathInputFocused()) return;
+            void handleOpenInEditor();
+        },
+        onToggleSettings: () => {
+            if (settingsOpen) {
+                setSettingsOpen(false);
+            } else {
+                handleOpenSettings();
+            }
+        },
+        suspended: settingsOpen,
     });
 
     return (
@@ -682,6 +842,13 @@ export default function App() {
                 status={actionStatus}
                 filterRating={filterRating}
                 onFilterChange={setFilterRating}
+                flatten={flatten}
+                onToggleFlatten={handleToggleFlatten}
+                flattenNote={
+                    folderData?.recursive && folderData.truncated
+                        ? `Limit reached: first ${folderData.images.length.toLocaleString()} images`
+                        : null
+                }
                 onSelectAll={handleSelectAllFiltered}
                 onClearSelection={handleClearSelection}
                 onCopy={() => void handleCopyClipboard()}
@@ -689,6 +856,8 @@ export default function App() {
                 onPaste={() => void handlePasteClipboard()}
                 onCopyToFolder={() => void handleTransferToFolder("copy")}
                 onMoveToFolder={() => void handleTransferToFolder("move")}
+                onEdit={() => void handleOpenInEditor()}
+                editorName={editorName}
             />
 
             <div className="browser-strip-wrapper" style={{ height: stripHeight }}>
@@ -712,6 +881,8 @@ export default function App() {
                     onSelectAll={handleSelectAllFiltered}
                     onCopyToFolder={() => void handleTransferToFolder("copy")}
                     onMoveToFolder={() => void handleTransferToFolder("move")}
+                    onOpenInEditor={() => void handleOpenInEditor()}
+                    editorName={editorName}
                 />
             </div>
 
@@ -719,7 +890,18 @@ export default function App() {
                 currentPath={currentPath}
                 onNavigate={handleNavigate}
                 onReload={() => loadFolder(currentPath)}
+                onOpenSettings={handleOpenSettings}
             />
+
+            {settingsOpen && (
+                <SettingsDialog
+                    editorApp={editorApp}
+                    choosingEditor={choosingEditor}
+                    onChooseEditor={() => void handleChooseEditor()}
+                    onResetEditor={handleResetEditor}
+                    onClose={handleCloseSettings}
+                />
+            )}
         </div>
     );
 }

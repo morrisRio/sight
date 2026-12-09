@@ -1,4 +1,22 @@
-const BASE = import.meta.env.DEV ? "/api" : "http://localhost:4000/api";
+// The API listens on IPv4 only; "localhost" can resolve to ::1 first.
+const BASE = import.meta.env.DEV ? "/api" : "http://127.0.0.1:4000/api";
+
+/**
+ * The desktop shell starts the API together with the window, so the first request
+ * can arrive before the server listens. Poll the health check until it answers.
+ */
+export async function waitForApi(signal: AbortSignal, timeoutMs = 20_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    while (!signal.aborted && Date.now() < deadline) {
+        try {
+            const res = await fetch(`${BASE}/health`, { signal });
+            if (res.ok) return;
+        } catch {
+            // Not listening yet; retry until the deadline.
+        }
+        await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+}
 
 export type CloudProvider = "icloud" | "google-drive";
 
@@ -21,6 +39,8 @@ export interface ImageItem {
     type: "image";
     rating: number;
     isCloudPlaceholder?: boolean;
+    /** Subfolder relative to the browsed folder ("" = top level); set in flatten mode. */
+    relativeDir?: string;
     stack?: {
         key: string;
         jpgPath: string;
@@ -42,6 +62,10 @@ export interface FolderContents {
     folders: FolderItem[];
     images: ImageItem[];
     ratingsPending?: boolean;
+    /** True when images from all subfolders are included (flatten mode). */
+    recursive?: boolean;
+    /** True when the subfolder scan stopped at its image, folder or time limit. */
+    truncated?: boolean;
 }
 
 export interface ImageMetadata {
@@ -94,13 +118,19 @@ function createTimedSignal(
     };
 }
 
+function folderQuery(folderPath: string, recursive: boolean): string {
+    return `path=${encodeURIComponent(folderPath)}${recursive ? "&recursive=1" : ""}`;
+}
+
 export async function fetchFolder(
     folderPath: string,
     signal?: AbortSignal,
+    recursive = false,
 ): Promise<FolderContents> {
-    const timed = createTimedSignal(signal, 15_000);
+    // Walking subfolders can take up to the server's 30 s budget on slow drives.
+    const timed = createTimedSignal(signal, recursive ? 60_000 : 15_000);
     try {
-        const res = await fetch(`${BASE}/folders?path=${encodeURIComponent(folderPath)}`, {
+        const res = await fetch(`${BASE}/folders?${folderQuery(folderPath, recursive)}`, {
             signal: timed.signal,
         });
         if (!res.ok) throw new Error(await res.text());
@@ -118,8 +148,9 @@ export async function fetchFolder(
 export async function fetchFolderRatings(
     folderPath: string,
     signal?: AbortSignal,
+    recursive = false,
 ): Promise<{ currentPath: string; ratings: Record<string, number> }> {
-    const res = await fetch(`${BASE}/folders/ratings?path=${encodeURIComponent(folderPath)}`, {
+    const res = await fetch(`${BASE}/folders/ratings?${folderQuery(folderPath, recursive)}`, {
         signal,
     });
     if (!res.ok) throw new Error(await res.text());
@@ -163,6 +194,38 @@ export async function fetchImageMetadata(
     } finally {
         timed.cleanup();
     }
+}
+
+export interface EditorApp {
+    path: string;
+    name: string;
+}
+
+async function errorMessage(res: Response): Promise<string> {
+    const text = await res.text();
+    try {
+        return JSON.parse(text).error || text;
+    } catch {
+        return text || res.statusText;
+    }
+}
+
+/** Shows the macOS app picker. Resolves to null when the user cancels. */
+export async function pickEditorApp(): Promise<EditorApp | null> {
+    const res = await fetch(`${BASE}/editor/pick-app`, { method: "POST" });
+    if (!res.ok) throw new Error(await errorMessage(res));
+    const data = await res.json();
+    return data.app ?? null;
+}
+
+/** Opens images in the given app, or in each file type's default app when appPath is null. */
+export async function openInEditor(files: string[], appPath: string | null): Promise<void> {
+    const res = await fetch(`${BASE}/editor/open`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files, app: appPath }),
+    });
+    if (!res.ok) throw new Error(await errorMessage(res));
 }
 
 export async function setRating(filePath: string, rating: number): Promise<void> {

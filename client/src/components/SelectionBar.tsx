@@ -3,6 +3,9 @@ import { useState } from "react";
 interface SelectionBarProps {
   filterRating: number;
   onFilterChange: (rating: number) => void;
+  flatten: boolean;
+  onToggleFlatten: () => void;
+  flattenNote: string | null;
   selectedCount: number;
   status: string | null;
   onSelectAll: () => void;
@@ -12,11 +15,16 @@ interface SelectionBarProps {
   onPaste: () => void;
   onCopyToFolder: () => void;
   onMoveToFolder: () => void;
+  onEdit: () => void;
+  editorName: string;
 }
 
 export function SelectionBar({
   filterRating,
   onFilterChange,
+  flatten,
+  onToggleFlatten,
+  flattenNote,
   selectedCount,
   status,
   onSelectAll,
@@ -26,6 +34,8 @@ export function SelectionBar({
   onPaste,
   onCopyToFolder,
   onMoveToFolder,
+  onEdit,
+  editorName,
 }: SelectionBarProps) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
@@ -42,6 +52,7 @@ export function SelectionBar({
           <button
             className={`sel-btn filter-toggle ${filterRating > 0 ? "active" : ""}`}
             type="button"
+            title="Option+Cmd+1–5: at least that many stars · Option+Cmd+0: all"
           >
             Filter: {filterRating === 0 ? "All" : `${filterRating}+`}
           </button>
@@ -63,6 +74,16 @@ export function SelectionBar({
             ))}
           </div>
         </div>
+        <button
+          className={`sel-btn flatten-toggle ${flatten ? "active" : ""}`}
+          onClick={onToggleFlatten}
+          type="button"
+          aria-pressed={flatten}
+          title="Show images from all subfolders (not at /)"
+        >
+          Flatten
+        </button>
+        {flattenNote && <span className="flatten-note">{flattenNote}</span>}
       </div>
 
       <div className="selection-controls">
@@ -122,6 +143,9 @@ export function SelectionBar({
             </button>
           </div>
         </div>
+        <button className="sel-btn" onClick={onEdit} type="button" title={`Open in ${editorName} (⌘E)`}>
+          Edit
+        </button>
         {status && <span className="copy-status">{status}</span>}
       </div>
     </div>

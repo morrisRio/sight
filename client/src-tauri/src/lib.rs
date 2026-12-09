@@ -1,9 +1,19 @@
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+
+/// The last folder macOS asked Sight to open, for example one dropped on the Dock icon.
+#[derive(Default)]
+struct OpenedFolder(Mutex<Option<String>>);
+
+/// Hands the UI the folder dropped on the app icon, once.
+#[tauri::command]
+fn take_opened_folder(state: tauri::State<'_, OpenedFolder>) -> Option<String> {
+  state.0.lock().ok().and_then(|mut folder| folder.take())
+}
 
 fn is_pid_alive(pid: u32) -> bool {
   Command::new("/bin/kill")
@@ -54,6 +64,8 @@ pub fn run() {
 
   let app = tauri::Builder::default()
     .plugin(tauri_plugin_shell::init())
+    .manage(OpenedFolder::default())
+    .invoke_handler(tauri::generate_handler![take_opened_folder])
     .setup(move |app| {
       let resource_path = app
         .path()
@@ -98,9 +110,28 @@ pub fn run() {
     .build(tauri::generate_context!())
     .expect("error while building tauri application");
 
-  app.run(move |_app_handle, event| {
-    if let tauri::RunEvent::Exit = event {
-      shutdown_sidecar(&sidecar_for_exit);
+  app.run(move |app_handle, event| match event {
+    tauri::RunEvent::Exit => shutdown_sidecar(&sidecar_for_exit),
+    // A folder dropped on the Dock or Finder icon (or opened with "open -a Sight").
+    #[cfg(target_os = "macos")]
+    tauri::RunEvent::Opened { urls } => {
+      let folder = urls
+        .iter()
+        .filter_map(|url| url.to_file_path().ok())
+        .find(|path| path.is_dir());
+      if let Some(folder) = folder {
+        if let Ok(mut pending) = app_handle.state::<OpenedFolder>().0.lock() {
+          *pending = Some(folder.to_string_lossy().into_owned());
+        }
+        // A running UI takes the folder now; a UI still starting takes it on load.
+        let _ = app_handle.emit("open-folder", ());
+        if let Some(window) = app_handle.get_webview_window("main") {
+          let _ = window.unminimize();
+          let _ = window.show();
+          let _ = window.set_focus();
+        }
+      }
     }
+    _ => {}
   });
 }

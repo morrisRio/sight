@@ -35,6 +35,8 @@ interface BrowserStripProps {
   onSelectAll: () => void;
   onCopyToFolder: () => void;
   onMoveToFolder: () => void;
+  onOpenInEditor: () => void;
+  editorName: string;
 }
 
 export function BrowserStrip({
@@ -52,6 +54,8 @@ export function BrowserStrip({
   onSelectAll,
   onCopyToFolder,
   onMoveToFolder,
+  onOpenInEditor,
+  editorName,
 }: BrowserStripProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const stripRef = useRef<HTMLDivElement>(null);
@@ -198,6 +202,10 @@ export function BrowserStrip({
         style={{ left: menu.x, top: menu.y }}
         onMouseDown={(event) => event.stopPropagation()}
       >
+        <button type="button" onClick={() => runMenuAction(onOpenInEditor)}>
+          Open in {editorName}
+          <span>⌘E</span>
+        </button>
         <button type="button" onClick={() => runMenuAction(onCopy)}>
           Copy
           <span>⌘C</span>
@@ -397,6 +405,7 @@ const StripItem = memo(
     return (
       <div
         className={classes}
+        title={img.relativeDir ? `${img.relativeDir}/${img.fileName}` : img.fileName}
         ref={setRefs}
         onClick={handleClick}
         onContextMenu={handleContextMenu}

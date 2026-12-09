@@ -4,6 +4,7 @@ import { foldersRouter } from "./routes/files";
 import { imagesRouter } from "./routes/images";
 import { ratingsRouter } from "./routes/ratings";
 import { copyRouter } from "./routes/copy";
+import { editorRouter } from "./routes/editor";
 import { killAllTrackedProcesses } from "./services/processTracker";
 import { endAllExiftools } from "./services/exiftoolPool";
 
@@ -21,6 +22,7 @@ app.use("/api/folders", foldersRouter);
 app.use("/api/image", imagesRouter);
 app.use("/api/rating", ratingsRouter);
 app.use("/api/copy", copyRouter);
+app.use("/api/editor", editorRouter);
 
 const server = app.listen(PORT as number, "0.0.0.0", () => {
   console.log(`Bridge MVP server running on http://localhost:${PORT}`);
