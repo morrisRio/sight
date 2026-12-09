@@ -1,41 +1,83 @@
 import { Router, Request, Response } from "express";
 import { scanFolder } from "../services/fsScanner";
-import { readRatingsForFolder } from "../services/ratingsStore";
+import {
+  getCachedRating,
+  readRatingsForFolder,
+} from "../services/ratingsStore";
+import { createRequestAbortSignal } from "../services/requestAbort";
 
 export const foldersRouter = Router();
 
 foldersRouter.get("/", async (req: Request, res: Response) => {
-    const folderPath = req.query.path as string;
-    if (!folderPath) {
-        res.status(400).json({ error: "path query parameter is required" });
-        return;
-    }
+  const folderPath = req.query.path as string;
+  if (!folderPath) {
+    res.status(400).json({ error: "path query parameter is required" });
+    return;
+  }
 
-    try {
-        const result = await scanFolder(folderPath);
+  try {
+    const result = await scanFolder(folderPath);
 
-        const imagePaths = result.images.map((img) => img.absolutePath);
+    let ratingsPending = false;
+    const imagesWithRatings = result.images.map((img) => {
+      if (img.isCloudPlaceholder) {
+        return { ...img, rating: 0 };
+      }
+      const cached = getCachedRating(img.absolutePath, img.modifiedAt, img.size);
+      if (cached === undefined) {
+        ratingsPending = true;
+      }
+      return {
+        ...img,
+        rating: cached ?? 0,
+      };
+    });
 
-        let ratings: Record<string, number> = {};
-        try {
-            ratings = await readRatingsForFolder(imagePaths);
-        } catch (err: any) {
-            console.error("Failed to read ratings, continuing without:", err.message);
-        }
+    res.json({
+      currentPath: result.currentPath,
+      parentPath: result.parentPath,
+      folders: result.folders,
+      images: imagesWithRatings,
+      ratingsPending,
+    });
+  } catch (err: any) {
+    console.error("Folder scan error:", err.message);
+    res.status(500).json({ error: err.message });
+  }
+});
 
-        const imagesWithRatings = result.images.map((img) => ({
-            ...img,
-            rating: ratings[img.absolutePath] || 0,
-        }));
+foldersRouter.get("/ratings", async (req: Request, res: Response) => {
+  const folderPath = req.query.path as string;
+  if (!folderPath) {
+    res.status(400).json({ error: "path query parameter is required" });
+    return;
+  }
 
-        res.json({
-            currentPath: result.currentPath,
-            parentPath: result.parentPath,
-            folders: result.folders,
-            images: imagesWithRatings,
-        });
-    } catch (err: any) {
-        console.error("Folder scan error:", err.message);
-        res.status(500).json({ error: err.message });
-    }
+  const { signal, cleanup } = createRequestAbortSignal(req, res);
+  try {
+    const result = await scanFolder(folderPath);
+    if (signal.aborted) return;
+
+    const targets = result.images
+      .filter((img) => !img.isCloudPlaceholder)
+      .map((img) => ({
+        absolutePath: img.absolutePath,
+        modifiedAt: img.modifiedAt,
+        size: img.size,
+      }));
+
+    const ratings = await readRatingsForFolder(targets, signal);
+    if (signal.aborted || res.writableEnded) return;
+
+    res.json({
+      currentPath: result.currentPath,
+      ratings,
+    });
+  } catch (err: any) {
+    if (signal.aborted || res.writableEnded) return;
+    console.error("Folder ratings error:", err.message);
+    res.status(500).json({ error: err.message });
+  } finally {
+    cleanup();
+  }
 });

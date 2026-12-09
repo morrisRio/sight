@@ -1,12 +1,17 @@
-import { useEffect, useRef } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     type BrowserItem,
     type ImageItem,
     type ImageMetadata,
     fetchImageMetadata,
-    fullImageUrl,
 } from "../api/client";
+import {
+    acquireFullPreview,
+    isAbortError,
+    preloadFullPreview,
+    releaseFullPreview,
+} from "../api/imageLoader";
+import { FolderIcon } from "./FolderIcon";
 
 interface ImageViewerProps {
     selectedItem: BrowserItem | null;
@@ -18,6 +23,14 @@ interface ImageViewerProps {
     onToggleMetadata: () => void;
 }
 
+function getDisplayPathForImage(img: ImageItem): string {
+    return img.stack
+        ? img.stack.activeVariant === "raw"
+            ? img.stack.rawPath
+            : img.stack.jpgPath
+        : img.absolutePath;
+}
+
 export function ImageViewer({
     selectedItem,
     filteredItems,
@@ -27,63 +40,109 @@ export function ImageViewer({
     metadataOpen,
     onToggleMetadata,
 }: ImageViewerProps) {
-    const preloadCache = useRef<Map<string, HTMLImageElement>>(new Map());
     const metadataCache = useRef<Map<string, ImageMetadata>>(new Map());
     const [metadata, setMetadata] = useState<ImageMetadata | null>(null);
     const [metadataLoading, setMetadataLoading] = useState(false);
     const [metadataError, setMetadataError] = useState<string | null>(null);
 
+    const [previewSrc, setPreviewSrc] = useState<string | null>(null);
+    const [previewLoadedPath, setPreviewLoadedPath] = useState<string | null>(null);
+
+    const displayPath =
+        selectedItem?.type === "image"
+            ? getDisplayPathForImage(selectedItem as ImageItem)
+            : null;
+
+    // Fetch the currently displayed preview with immediate cancellation on navigation.
     useEffect(() => {
+        if (!displayPath) {
+            setPreviewSrc(null);
+            setPreviewLoadedPath(null);
+            return;
+        }
+
+        const ac = new AbortController();
+        let cancelled = false;
+        let acquired = false;
+
+        setPreviewLoadedPath(null);
+
+        acquireFullPreview(displayPath, ac.signal)
+            .then((url) => {
+                if (cancelled) {
+                    releaseFullPreview(displayPath);
+                    return;
+                }
+                acquired = true;
+                setPreviewSrc(url);
+                setPreviewLoadedPath(displayPath);
+            })
+            .catch((err) => {
+                if (cancelled || isAbortError(err)) return;
+                setPreviewLoadedPath(displayPath);
+            });
+
+        return () => {
+            cancelled = true;
+            ac.abort();
+            if (acquired) {
+                releaseFullPreview(displayPath);
+            }
+        };
+    }, [displayPath]);
+
+    // Preload adjacent previews sequentially only after the current image finishes loading
+    // and navigation settles for 150ms, aborting immediately on any navigation.
+    useEffect(() => {
+        if (!displayPath || previewLoadedPath !== displayPath) return;
+
         const imageItems = filteredItems.filter((i): i is ImageItem => i.type === "image");
         const currentImageIdx = imageItems.findIndex(
-            (i) =>
-                selectedItem?.type === "image" &&
-                i.absolutePath === (selectedItem as ImageItem).absolutePath,
+            (i) => getDisplayPathForImage(i) === displayPath,
         );
-
         if (currentImageIdx === -1) return;
 
+        const offsets = [1, -1, 2, -2];
         const toPreload: string[] = [];
-        for (let offset = -2; offset <= 2; offset++) {
+        for (const offset of offsets) {
             const idx = currentImageIdx + offset;
             if (idx >= 0 && idx < imageItems.length) {
-                toPreload.push(imageItems[idx].absolutePath);
-            }
-        }
-
-        for (const p of toPreload) {
-            if (!preloadCache.current.has(p)) {
-                const img = new Image();
-                img.src = fullImageUrl(p);
-                preloadCache.current.set(p, img);
-            }
-        }
-
-        if (preloadCache.current.size > 20) {
-            const keys = Array.from(preloadCache.current.keys());
-            const toKeep = new Set(toPreload);
-            for (const key of keys) {
-                if (!toKeep.has(key)) {
-                    preloadCache.current.delete(key);
+                const p = getDisplayPathForImage(imageItems[idx]);
+                if (p !== displayPath) {
+                    toPreload.push(p);
                 }
             }
         }
-    }, [selectedItem, filteredItems, selectedIndex]);
+
+        if (toPreload.length === 0) return;
+
+        const ac = new AbortController();
+        const timer = window.setTimeout(() => {
+            void (async () => {
+                for (const p of toPreload) {
+                    if (ac.signal.aborted) break;
+                    try {
+                        await preloadFullPreview(p, ac.signal);
+                    } catch {
+                        if (ac.signal.aborted) break;
+                    }
+                }
+            })();
+        }, 150);
+
+        return () => {
+            window.clearTimeout(timer);
+            ac.abort();
+        };
+    }, [displayPath, previewLoadedPath, filteredItems, selectedIndex]);
 
     useEffect(() => {
-        if (selectedItem?.type !== "image" || !metadataOpen) {
+        if (!displayPath || !metadataOpen) {
             setMetadata(null);
             setMetadataLoading(false);
             setMetadataError(null);
             return;
         }
-
-        const img = selectedItem as ImageItem;
-        const displayPath = img.stack
-            ? img.stack.activeVariant === "raw"
-                ? img.stack.rawPath
-                : img.stack.jpgPath
-            : img.absolutePath;
 
         if (metadataCache.current.has(displayPath)) {
             setMetadata(metadataCache.current.get(displayPath) || null);
@@ -92,17 +151,18 @@ export function ImageViewer({
             return;
         }
 
+        const ac = new AbortController();
         let cancelled = false;
         setMetadataLoading(true);
         setMetadataError(null);
-        fetchImageMetadata(displayPath)
+        fetchImageMetadata(displayPath, ac.signal)
             .then((data) => {
                 if (cancelled) return;
                 metadataCache.current.set(displayPath, data);
                 setMetadata(data);
             })
             .catch((err: any) => {
-                if (cancelled) return;
+                if (cancelled || isAbortError(err)) return;
                 setMetadataError(err?.message || "Failed to load metadata");
                 setMetadata(null);
             })
@@ -113,8 +173,9 @@ export function ImageViewer({
 
         return () => {
             cancelled = true;
+            ac.abort();
         };
-    }, [selectedItem, metadataOpen]);
+    }, [displayPath, metadataOpen]);
 
     if (!selectedItem) {
         return (
@@ -139,26 +200,26 @@ export function ImageViewer({
     }
 
     if (selectedItem.type === "folder") {
+        const unavailable = selectedItem.available === false;
         return (
-            <div className="image-viewer folder-preview">
+            <div className={`image-viewer folder-preview ${unavailable ? "folder-preview-unavailable" : ""}`}>
                 <div className="folder-preview-icon">
-                    <svg viewBox="0 0 24 24" width="120" height="120" fill="currentColor">
-                        <path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z" />
-                    </svg>
+                    <FolderIcon cloud={Boolean(selectedItem.cloudProvider)} size={120} />
                 </div>
                 <p className="folder-preview-name">{selectedItem.name}</p>
-                <p className="folder-preview-hint">Press Enter to open</p>
+                <p className="folder-preview-hint">
+                    {unavailable
+                        ? selectedItem.unavailableReason || "Not available"
+                        : "Press Enter to open"}
+                </p>
             </div>
         );
     }
 
     const img = selectedItem as ImageItem;
-    const displayPath = img.stack
-        ? img.stack.activeVariant === "raw"
-            ? img.stack.rawPath
-            : img.stack.jpgPath
-        : img.absolutePath;
-    const displayName = img.stack ? displayPath.split("/").pop() || img.fileName : img.fileName;
+    const displayName = img.stack
+        ? (displayPath?.split("/").pop() || img.fileName)
+        : img.fileName;
 
     return (
         <div className="image-viewer">
@@ -190,15 +251,19 @@ export function ImageViewer({
                     </button>
                 </div>
             )}
-            <img
-                key={displayPath}
-                className="full-preview"
-                src={fullImageUrl(displayPath)}
-                alt={displayName}
-                onClick={() => onOpenLightbox?.()}
-                onDoubleClick={() => onOpenLightbox?.()}
-                style={{ cursor: onOpenLightbox ? "pointer" : undefined }}
-            />
+            {previewSrc && previewLoadedPath === displayPath ? (
+                <img
+                    key={displayPath}
+                    className="full-preview"
+                    src={previewSrc}
+                    alt={displayName}
+                    onClick={() => onOpenLightbox?.()}
+                    onDoubleClick={() => onOpenLightbox?.()}
+                    style={{ cursor: onOpenLightbox ? "pointer" : undefined }}
+                />
+            ) : (
+                <div className="loading">Loading...</div>
+            )}
             {metadataOpen && (
                 <div className="meta-panel">
                     <div className="meta-title">Metadata</div>

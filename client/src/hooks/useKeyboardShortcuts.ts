@@ -3,32 +3,76 @@ import { useEffect } from "react";
 interface ShortcutHandlers {
   onLeft: () => void;
   onRight: () => void;
+  onJumpLeft?: () => void;
+  onJumpRight?: () => void;
   onUp?: () => void;
   onDown?: () => void;
   onRate: (rating: number) => void;
   onEnter: () => void;
   onSpace?: () => void;
+  onSelectAll?: () => void;
+  onCopy?: () => void;
+  onCut?: () => void;
+  onPaste?: () => void;
 }
 
 export function useKeyboardShortcuts({
   onLeft,
   onRight,
+  onJumpLeft,
+  onJumpRight,
   onUp,
   onDown,
   onRate,
   onEnter,
   onSpace,
+  onSelectAll,
+  onCopy,
+  onCut,
+  onPaste,
 }: ShortcutHandlers) {
   useEffect(() => {
     function handler(e: KeyboardEvent) {
+      const jump = e.metaKey || e.ctrlKey;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        !!target?.isContentEditable;
+
+      if (jump && !e.altKey && !e.shiftKey && !typing) {
+        const key = e.key.toLowerCase();
+        if (key === "a" && onSelectAll) {
+          e.preventDefault();
+          onSelectAll();
+          return;
+        }
+        if (key === "c" && onCopy) {
+          e.preventDefault();
+          onCopy();
+          return;
+        }
+        if (key === "x" && onCut) {
+          e.preventDefault();
+          onCut();
+          return;
+        }
+        if (key === "v" && onPaste) {
+          e.preventDefault();
+          onPaste();
+          return;
+        }
+      }
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        onLeft();
+        if (jump && onJumpLeft) onJumpLeft();
+        else onLeft();
         return;
       }
       if (e.key === "ArrowRight") {
         e.preventDefault();
-        onRight();
+        if (jump && onJumpRight) onJumpRight();
+        else onRight();
         return;
       }
       if (e.key === "ArrowUp" && onUp) {
@@ -62,5 +106,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onLeft, onRight, onUp, onDown, onRate, onEnter, onSpace]);
+  }, [onLeft, onRight, onJumpLeft, onJumpRight, onUp, onDown, onRate, onEnter, onSpace, onSelectAll, onCopy, onCut, onPaste]);
 }

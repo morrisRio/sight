@@ -3,6 +3,12 @@ import fs from "fs/promises";
 import path from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
+import { ensureFileMaterialized } from "../services/cloudSources";
+import {
+  clearCutClipboard,
+  getFileClipboard,
+  setFileClipboard,
+} from "../services/fileClipboard";
 
 export const copyRouter = Router();
 const execFileAsync = promisify(execFile);
@@ -62,6 +68,114 @@ copyRouter.post("/pick-folder", async (req: Request, res: Response) => {
   }
 });
 
+async function fileExists(filePath: string): Promise<boolean> {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function uniqueDestination(destinationFolder: string, fileName: string): Promise<string> {
+  const parsed = path.parse(fileName);
+  let candidate = path.join(destinationFolder, fileName);
+  let n = 2;
+  while (await fileExists(candidate)) {
+    candidate = path.join(destinationFolder, `${parsed.name} ${n}${parsed.ext}`);
+    n += 1;
+  }
+  return candidate;
+}
+
+async function transferFiles(
+  files: string[],
+  destinationFolder: string,
+  operation: "copy" | "move",
+  renameOnConflict: boolean
+): Promise<{ file: string; success: boolean; error?: string }[]> {
+  await fs.mkdir(destinationFolder, { recursive: true });
+  const destRoot = path.resolve(destinationFolder);
+  const results: { file: string; success: boolean; error?: string }[] = [];
+
+  for (const filePath of files) {
+    const source = path.resolve(filePath);
+    try {
+      await ensureFileMaterialized(source);
+      let destPath = path.join(destRoot, path.basename(source));
+      if (path.resolve(destPath) === source) {
+        if (operation === "move") {
+          results.push({ file: source, success: true });
+          continue;
+        }
+        destPath = await uniqueDestination(destRoot, path.basename(source));
+      } else if (renameOnConflict && (await fileExists(destPath))) {
+        destPath = await uniqueDestination(destRoot, path.basename(source));
+      }
+
+      if (operation === "move") {
+        await fs.rename(source, destPath).catch(async () => {
+          await fs.copyFile(source, destPath);
+          await fs.unlink(source);
+        });
+      } else {
+        await fs.copyFile(source, destPath);
+      }
+      results.push({ file: source, success: true });
+    } catch (err: any) {
+      results.push({ file: source, success: false, error: err.message });
+    }
+  }
+
+  return results;
+}
+
+copyRouter.post("/clipboard", async (req: Request, res: Response) => {
+  const { files, operation } = req.body as {
+    files?: string[];
+    operation?: "copy" | "cut";
+  };
+  if (!files?.length || (operation !== "copy" && operation !== "cut")) {
+    res.status(400).json({ error: "files array and operation copy|cut are required" });
+    return;
+  }
+
+  try {
+    await setFileClipboard(files, operation);
+    res.json({ success: true, count: files.length, operation });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to copy files to the clipboard" });
+  }
+});
+
+copyRouter.post("/paste", async (req: Request, res: Response) => {
+  const destinationFolder = req.body?.destinationFolder as string | undefined;
+  if (!destinationFolder) {
+    res.status(400).json({ error: "destinationFolder is required" });
+    return;
+  }
+
+  try {
+    const clip = await getFileClipboard();
+    if (clip.files.length === 0) {
+      res.json({ operation: clip.operation, results: [] });
+      return;
+    }
+    const operation = clip.operation === "cut" ? "move" : "copy";
+    const results = await transferFiles(clip.files, destinationFolder, operation, true);
+    if (
+      operation === "move" &&
+      results.length > 0 &&
+      results.every((result) => result.success)
+    ) {
+      await clearCutClipboard();
+    }
+    res.json({ operation, results });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || "Failed to paste files" });
+  }
+});
+
 copyRouter.post("/", async (req: Request, res: Response) => {
   const { files, destinationFolder, operation } = req.body as {
     files: string[];
@@ -76,33 +190,17 @@ copyRouter.post("/", async (req: Request, res: Response) => {
     return;
   }
 
+  if (operation !== "copy" && operation !== "move") {
+    res.status(400).json({ error: "operation must be copy or move" });
+    return;
+  }
+
   try {
-    await fs.mkdir(destinationFolder, { recursive: true });
+    const results = await transferFiles(files, destinationFolder, operation, false);
+    res.json({ results });
   } catch (err: any) {
     res
       .status(500)
       .json({ error: `Cannot create destination: ${err.message}` });
-    return;
   }
-
-  const results: { file: string; success: boolean; error?: string }[] = [];
-
-  for (const filePath of files) {
-    const destPath = path.join(destinationFolder, path.basename(filePath));
-    try {
-      if (operation === "move") {
-        await fs.rename(filePath, destPath).catch(async () => {
-          await fs.copyFile(filePath, destPath);
-          await fs.unlink(filePath);
-        });
-      } else {
-        await fs.copyFile(filePath, destPath);
-      }
-      results.push({ file: filePath, success: true });
-    } catch (err: any) {
-      results.push({ file: filePath, success: false, error: err.message });
-    }
-  }
-
-  res.json({ results });
 });

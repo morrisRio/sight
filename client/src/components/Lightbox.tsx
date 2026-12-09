@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { lightboxFullImageUrl } from "../api/client";
+import { fetchLightboxImageUrl, isAbortError } from "../api/imageLoader";
 
 const ZOOM_MIN = 0.25;
 const ZOOM_MAX = 8;
@@ -37,6 +37,7 @@ export function Lightbox({
     const scrollRef = useRef<HTMLDivElement>(null);
     const imgRef = useRef<HTMLImageElement>(null);
 
+    const [imageSrc, setImageSrc] = useState<string | null>(null);
     const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
     const [zoom, setZoom] = useState(1);
     const zoomRef = useRef(1);
@@ -182,11 +183,34 @@ export function Lightbox({
     }, []);
 
     useEffect(() => {
-        const img = imgRef.current;
-        if (img?.complete && img.naturalWidth) {
-            setNaturalSize({ w: img.naturalWidth, h: img.naturalHeight });
-        }
+        const ac = new AbortController();
+        let cancelled = false;
+        let createdUrl: string | null = null;
+
+        setNaturalSize(null);
         setZoom(1);
+        setImageSrc(null);
+
+        fetchLightboxImageUrl(imagePath, ac.signal)
+            .then((url) => {
+                if (cancelled) {
+                    URL.revokeObjectURL(url);
+                    return;
+                }
+                createdUrl = url;
+                setImageSrc(url);
+            })
+            .catch((err) => {
+                if (cancelled || isAbortError(err)) return;
+            });
+
+        return () => {
+            cancelled = true;
+            ac.abort();
+            if (createdUrl) {
+                URL.revokeObjectURL(createdUrl);
+            }
+        };
     }, [imagePath]);
 
     useEffect(() => {
@@ -539,15 +563,19 @@ export function Lightbox({
                     className="lightbox-content"
                     style={{ width: dw || undefined, height: dh || undefined }}
                 >
-                    <img
-                        ref={imgRef}
-                        key={imagePath}
-                        className="lightbox-image"
-                        src={lightboxFullImageUrl(imagePath)}
-                        alt={imageName}
-                        onLoad={onLoad}
-                        draggable={false}
-                    />
+                    {imageSrc ? (
+                        <img
+                            ref={imgRef}
+                            key={imagePath}
+                            className="lightbox-image"
+                            src={imageSrc}
+                            alt={imageName}
+                            onLoad={onLoad}
+                            draggable={false}
+                        />
+                    ) : (
+                        <div className="loading">Loading...</div>
+                    )}
                 </div>
             </div>
 

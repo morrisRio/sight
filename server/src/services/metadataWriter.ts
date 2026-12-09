@@ -1,6 +1,7 @@
-import { exiftool } from "exiftool-vendored";
 import fs from "fs/promises";
 import path from "path";
+import { metaExiftool } from "./exiftoolPool";
+import { updateCachedRating } from "./ratingsStore";
 
 const RAW_EXTENSIONS = new Set([
   ".rw2",
@@ -47,13 +48,15 @@ export async function writeRating(
   } else {
     await writeInFileRating(filePath, rating);
   }
+
+  await updateCachedRating(filePath, rating);
 }
 
 async function writeInFileRating(
   filePath: string,
   rating: number
 ): Promise<void> {
-  await exiftool.write(filePath, { Rating: rating }, ["-overwrite_original"]);
+  await metaExiftool.write(filePath, { Rating: rating }, ["-overwrite_original"]);
 }
 
 async function writeRawSidecarRating(
@@ -64,7 +67,7 @@ async function writeRawSidecarRating(
 
   try {
     await fs.access(sidecar);
-    await exiftool.write(sidecar, { Rating: rating }, ["-overwrite_original"]);
+    await metaExiftool.write(sidecar, { Rating: rating }, ["-overwrite_original"]);
   } catch {
     await fs.writeFile(sidecar, XMP_TEMPLATE(rating), "utf-8");
   }

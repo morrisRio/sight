@@ -1,6 +1,7 @@
 import { Router, Request, Response } from "express";
 import { writeRating } from "../services/metadataWriter";
 import { readRating } from "../services/ratingsStore";
+import { ensureFileMaterialized } from "../services/cloudSources";
 
 export const ratingsRouter = Router();
 
@@ -17,6 +18,7 @@ ratingsRouter.post("/", async (req: Request, res: Response) => {
   }
 
   try {
+    await ensureFileMaterialized(filePath);
     await writeRating(filePath, rating);
     res.json({ success: true, path: filePath, rating });
   } catch (err: any) {
@@ -32,6 +34,7 @@ ratingsRouter.get("/", async (req: Request, res: Response) => {
   }
 
   try {
+    await ensureFileMaterialized(filePath);
     const rating = await readRating(filePath);
     res.json({ path: filePath, rating });
   } catch (err: any) {

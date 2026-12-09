@@ -1,9 +1,14 @@
 const BASE = import.meta.env.DEV ? "/api" : "http://localhost:4000/api";
 
+export type CloudProvider = "icloud" | "google-drive";
+
 export interface FolderItem {
     name: string;
     absolutePath: string;
     type: "folder";
+    cloudProvider?: CloudProvider;
+    available?: boolean;
+    unavailableReason?: string;
 }
 
 export interface ImageItem {
@@ -15,6 +20,7 @@ export interface ImageItem {
     modifiedAt: string;
     type: "image";
     rating: number;
+    isCloudPlaceholder?: boolean;
     stack?: {
         key: string;
         jpgPath: string;
@@ -35,6 +41,7 @@ export interface FolderContents {
     parentPath: string | null;
     folders: FolderItem[];
     images: ImageItem[];
+    ratingsPending?: boolean;
 }
 
 export interface ImageMetadata {
@@ -47,10 +54,82 @@ export interface ImageMetadata {
     capturedAt: string | null;
 }
 
-export async function fetchFolder(folderPath: string): Promise<FolderContents> {
-    const res = await fetch(`${BASE}/folders?path=${encodeURIComponent(folderPath)}`);
+function createTimedSignal(
+    externalSignal?: AbortSignal,
+    timeoutMs = 15_000,
+): { signal: AbortSignal; cleanup: () => void; didTimeout: () => boolean } {
+    const controller = new AbortController();
+    let timedOut = false;
+
+    const onExternalAbort = () => {
+        if (!controller.signal.aborted) {
+            controller.abort();
+        }
+    };
+
+    if (externalSignal) {
+        if (externalSignal.aborted) {
+            controller.abort();
+        } else {
+            externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+        }
+    }
+
+    const timer = window.setTimeout(() => {
+        timedOut = true;
+        if (!controller.signal.aborted) {
+            controller.abort();
+        }
+    }, timeoutMs);
+
+    const cleanup = () => {
+        window.clearTimeout(timer);
+        externalSignal?.removeEventListener("abort", onExternalAbort);
+    };
+
+    return {
+        signal: controller.signal,
+        cleanup,
+        didTimeout: () => timedOut,
+    };
+}
+
+export async function fetchFolder(
+    folderPath: string,
+    signal?: AbortSignal,
+): Promise<FolderContents> {
+    const timed = createTimedSignal(signal, 15_000);
+    try {
+        const res = await fetch(`${BASE}/folders?path=${encodeURIComponent(folderPath)}`, {
+            signal: timed.signal,
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    } catch (err: any) {
+        if (timed.didTimeout()) {
+            throw new Error("Folder load timed out (drive may be busy or disconnected)");
+        }
+        throw err;
+    } finally {
+        timed.cleanup();
+    }
+}
+
+export async function fetchFolderRatings(
+    folderPath: string,
+    signal?: AbortSignal,
+): Promise<{ currentPath: string; ratings: Record<string, number> }> {
+    const res = await fetch(`${BASE}/folders/ratings?path=${encodeURIComponent(folderPath)}`, {
+        signal,
+    });
     if (!res.ok) throw new Error(await res.text());
     return res.json();
+}
+
+export function cancelServerImageQueue(): void {
+    fetch(`${BASE}/image/cancel`, { method: "POST" }).catch(() => {
+        // Best-effort cancellation; ignore network errors
+    });
 }
 
 export function thumbnailUrl(absolutePath: string): string {
@@ -65,10 +144,25 @@ export function lightboxFullImageUrl(absolutePath: string): string {
     return `${BASE}/image/lightbox-full?path=${encodeURIComponent(absolutePath)}`;
 }
 
-export async function fetchImageMetadata(absolutePath: string): Promise<ImageMetadata> {
-    const res = await fetch(`${BASE}/image/metadata?path=${encodeURIComponent(absolutePath)}`);
-    if (!res.ok) throw new Error(await res.text());
-    return res.json();
+export async function fetchImageMetadata(
+    absolutePath: string,
+    signal?: AbortSignal,
+): Promise<ImageMetadata> {
+    const timed = createTimedSignal(signal, 15_000);
+    try {
+        const res = await fetch(`${BASE}/image/metadata?path=${encodeURIComponent(absolutePath)}`, {
+            signal: timed.signal,
+        });
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+    } catch (err: any) {
+        if (timed.didTimeout()) {
+            throw new Error("Metadata request timed out");
+        }
+        throw err;
+    } finally {
+        timed.cleanup();
+    }
 }
 
 export async function setRating(filePath: string, rating: number): Promise<void> {
@@ -89,6 +183,33 @@ export async function copyFiles(
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ files, destinationFolder, operation }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+}
+
+export async function setFileClipboard(
+    files: string[],
+    operation: "copy" | "cut",
+): Promise<void> {
+    const res = await fetch(`${BASE}/copy/clipboard`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files, operation }),
+    });
+    if (!res.ok) throw new Error(await res.text());
+}
+
+export async function pasteFileClipboard(
+    destinationFolder: string,
+): Promise<{
+    operation: "copy" | "move";
+    results: { file: string; success: boolean; error?: string }[];
+}> {
+    const res = await fetch(`${BASE}/copy/paste`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ destinationFolder }),
     });
     if (!res.ok) throw new Error(await res.text());
     return res.json();

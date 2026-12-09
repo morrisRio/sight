@@ -6,18 +6,25 @@ import { Lightbox } from "./components/Lightbox";
 import { SelectionBar } from "./components/SelectionBar";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import {
+    cancelServerImageQueue,
     fetchFolder,
+    fetchFolderRatings,
+    pasteFileClipboard,
+    pickDestinationFolder,
+    copyFiles,
+    setFileClipboard,
     setRating as apiSetRating,
     type FolderContents,
     type BrowserItem,
     type ImageItem,
 } from "./api/client";
+import { cancelAllImageLoads, isAbortError } from "./api/imageLoader";
 
 const DEFAULT_PATH = "/";
 const LAST_PATH_STORAGE_KEY = "bridge-mvp:last-path";
 const STRIP_HEIGHT_STORAGE_KEY = "bridge-mvp:strip-height";
 const STRIP_HEIGHT_DEFAULT = 110;
-const STRIP_HEIGHT_MIN = 80;
+const STRIP_HEIGHT_MIN = 110;
 const STRIP_HEIGHT_MAX = 400;
 const JPEG_EXTENSIONS = new Set([".jpg", ".jpeg"]);
 const RAW_EXTENSIONS = new Set([
@@ -62,6 +69,7 @@ export default function App() {
     const [stackVariantByKey, setStackVariantByKey] = useState<Record<string, "jpeg" | "raw">>({});
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [actionStatus, setActionStatus] = useState<string | null>(null);
     const [lightboxOpen, setLightboxOpen] = useState(false);
     const [metadataOpen, setMetadataOpen] = useState(false);
     const [stripHeight, setStripHeight] = useState(() => {
@@ -75,11 +83,35 @@ export default function App() {
         return STRIP_HEIGHT_DEFAULT;
     });
 
+    const loadIdRef = useRef(0);
+    const folderAbortRef = useRef<AbortController | null>(null);
+    const ratingsAbortRef = useRef<AbortController | null>(null);
+    const manuallyRatedPathsRef = useRef<Set<string>>(new Set());
+    const transferPathsRef = useRef<string[]>([]);
+    const statusTimerRef = useRef<number | null>(null);
+
     const loadFolder = useCallback(async (p: string) => {
+        const loadId = ++loadIdRef.current;
+
+        // Abort any in-flight folder/rating/image requests immediately so browser HTTP/1.1
+        // sockets and server workers are freed for navigation.
+        folderAbortRef.current?.abort();
+        ratingsAbortRef.current?.abort();
+        cancelAllImageLoads();
+        cancelServerImageQueue();
+        manuallyRatedPathsRef.current.clear();
+
+        const ac = new AbortController();
+        folderAbortRef.current = ac;
+
+        setLightboxOpen(false);
         setLoading(true);
         setError(null);
+
         try {
-            const data = await fetchFolder(p);
+            const data = await fetchFolder(p, ac.signal);
+            if (loadId !== loadIdRef.current) return;
+
             setFolderData(data);
             setCurrentPath(data.currentPath);
             try {
@@ -92,15 +124,51 @@ export default function App() {
             setSelectionAnchorIndex(null);
             setMetadataOpen(false);
             setStackVariantByKey({});
+
+            if (data.ratingsPending) {
+                const ratingsAc = new AbortController();
+                ratingsAbortRef.current = ratingsAc;
+                fetchFolderRatings(data.currentPath, ratingsAc.signal)
+                    .then((res) => {
+                        if (loadId !== loadIdRef.current) return;
+                        setFolderData((prev) => {
+                            if (!prev || prev.currentPath !== res.currentPath) return prev;
+                            let changed = false;
+                            const nextImages = prev.images.map((img) => {
+                                if (manuallyRatedPathsRef.current.has(img.absolutePath)) {
+                                    return img;
+                                }
+                                const nextRating = res.ratings[img.absolutePath];
+                                if (nextRating !== undefined && nextRating !== img.rating) {
+                                    changed = true;
+                                    return { ...img, rating: nextRating };
+                                }
+                                return img;
+                            });
+                            return changed ? { ...prev, images: nextImages } : prev;
+                        });
+                    })
+                    .catch((err) => {
+                        if (isAbortError(err)) return;
+                    });
+            }
         } catch (err: any) {
+            if (loadId !== loadIdRef.current || isAbortError(err)) return;
             setError(err.message);
         } finally {
-            setLoading(false);
+            if (loadId === loadIdRef.current) {
+                setLoading(false);
+            }
         }
     }, []);
 
     useEffect(() => {
         loadFolder(currentPath);
+        return () => {
+            folderAbortRef.current?.abort();
+            ratingsAbortRef.current?.abort();
+            cancelAllImageLoads();
+        };
     }, []);
 
     const allItems: BrowserItem[] = useMemo(() => {
@@ -213,6 +281,8 @@ export default function App() {
         return expanded;
     }, [selectedForCopy, stackedCompanionByPath]);
 
+    transferPathsRef.current = Array.from(selectedTransferPaths);
+
     const filteredItems: BrowserItem[] = useMemo(() => {
         if (filterRating === 0) return allItems;
         return allItems.filter(
@@ -240,7 +310,9 @@ export default function App() {
         (index: number) => {
             if (index >= 0 && index < filteredItems.length) {
                 const item = filteredItems[index];
-                if (item.type === "back" || item.type === "folder") {
+                if (item.type === "folder" && item.available === false) {
+                    setSelectedIndex(index);
+                } else if (item.type === "back" || item.type === "folder") {
                     loadFolder(item.absolutePath);
                 } else {
                     setSelectedIndex(index);
@@ -259,6 +331,10 @@ export default function App() {
             const pathsToRate = img.stack
                 ? [img.stack.jpgPath, img.stack.rawPath]
                 : [img.absolutePath];
+
+            for (const p of pathsToRate) {
+                manuallyRatedPathsRef.current.add(p);
+            }
 
             if (folderData) {
                 setFolderData({
@@ -324,6 +400,135 @@ export default function App() {
         setSelectedForCopy(new Set());
     }, []);
 
+    const flashStatus = useCallback((message: string) => {
+        setActionStatus(message);
+        if (statusTimerRef.current !== null) {
+            window.clearTimeout(statusTimerRef.current);
+        }
+        statusTimerRef.current = window.setTimeout(() => {
+            setActionStatus(null);
+        }, 3000);
+    }, []);
+
+    const originalSelection = useCallback((): string[] => {
+        return transferPathsRef.current;
+    }, []);
+
+    const handleCopyClipboard = useCallback(async () => {
+        const files = originalSelection();
+        if (files.length === 0) {
+            flashStatus("Nothing selected");
+            return;
+        }
+        try {
+            await setFileClipboard(files, "copy");
+            flashStatus(
+                files.length === 1
+                    ? "Copied 1 original file"
+                    : `Copied ${files.length} original files`,
+            );
+        } catch (err: any) {
+            flashStatus(err?.message || "Copy failed");
+        }
+    }, [flashStatus, originalSelection]);
+
+    const handleCutClipboard = useCallback(async () => {
+        const files = originalSelection();
+        if (files.length === 0) {
+            flashStatus("Nothing selected");
+            return;
+        }
+        try {
+            await setFileClipboard(files, "cut");
+            flashStatus(
+                files.length === 1
+                    ? "Cut 1 original file"
+                    : `Cut ${files.length} original files`,
+            );
+        } catch (err: any) {
+            flashStatus(err?.message || "Cut failed");
+        }
+    }, [flashStatus, originalSelection]);
+
+    const handlePasteClipboard = useCallback(async () => {
+        try {
+            const result = await pasteFileClipboard(currentPath);
+            const ok = result.results.filter((entry) => entry.success).length;
+            const fail = result.results.filter((entry) => !entry.success).length;
+            if (result.results.length === 0) {
+                flashStatus("Clipboard has no files");
+                return;
+            }
+            flashStatus(
+                fail > 0
+                    ? `Pasted ${ok}, ${fail} failed`
+                    : result.operation === "move"
+                      ? `Moved ${ok} original file${ok === 1 ? "" : "s"}`
+                      : `Pasted ${ok} original file${ok === 1 ? "" : "s"}`,
+            );
+            if (ok > 0) {
+                await loadFolder(currentPath);
+            }
+        } catch (err: any) {
+            flashStatus(err?.message || "Paste failed");
+        }
+    }, [currentPath, flashStatus, loadFolder]);
+
+    const handleTransferToFolder = useCallback(
+        async (operation: "copy" | "move") => {
+            const files = originalSelection();
+            if (files.length === 0) {
+                flashStatus("Nothing selected");
+                return;
+            }
+            try {
+                flashStatus("Choose destination folder...");
+                const destination = await pickDestinationFolder(operation, currentPath);
+                if (!destination) {
+                    setActionStatus(null);
+                    return;
+                }
+                flashStatus("Working...");
+                const result = await copyFiles(files, destination, operation);
+                const ok = result.results.filter((entry) => entry.success).length;
+                const fail = result.results.filter((entry) => !entry.success).length;
+                flashStatus(`${ok} succeeded, ${fail} failed`);
+                if (operation === "move" && ok > 0) {
+                    const moved = new Set(
+                        result.results.filter((entry) => entry.success).map((entry) => entry.file),
+                    );
+                    setFolderData((prev) => {
+                        if (!prev) return prev;
+                        return {
+                            ...prev,
+                            images: prev.images.filter((img) => !moved.has(img.absolutePath)),
+                        };
+                    });
+                    setSelectedForCopy((prev) => {
+                        const next = new Set(prev);
+                        for (const filePath of moved) next.delete(filePath);
+                        return next;
+                    });
+                }
+            } catch (err: any) {
+                flashStatus(err?.message || "Transfer failed");
+            }
+        },
+        [currentPath, flashStatus, originalSelection],
+    );
+
+    const handlePrepareTransferSelection = useCallback(
+        (index: number) => {
+            const item = filteredItems[index];
+            if (!item || item.type !== "image") return;
+            const filePath = (item as ImageItem).absolutePath;
+            setSelectedIndex(index);
+            setSelectionAnchorIndex(index);
+            setSelectedForCopy((prev) => (prev.has(filePath) ? prev : new Set([filePath])));
+        },
+        [filteredItems],
+    );
+
     const stripHeightRef = useRef(stripHeight);
     stripHeightRef.current = stripHeight;
 
@@ -368,6 +573,15 @@ export default function App() {
             if (isPathInputFocused()) return;
             setSelectedIndex((prev) => Math.min(filteredItems.length - 1, prev + 1));
         },
+        onJumpLeft: () => {
+            if (isPathInputFocused()) return;
+            setSelectedIndex(0);
+        },
+        onJumpRight: () => {
+            if (isPathInputFocused()) return;
+            if (filteredItems.length === 0) return;
+            setSelectedIndex(filteredItems.length - 1);
+        },
         onUp: () => {
             if (isPathInputFocused()) return;
             if (lightboxOpen) {
@@ -390,6 +604,9 @@ export default function App() {
         },
         onEnter: () => {
             if (isPathInputFocused()) return;
+            if (selectedItem?.type === "folder" && selectedItem.available === false) {
+                return;
+            }
             if (selectedItem?.type === "folder" || selectedItem?.type === "back") {
                 loadFolder(selectedItem.absolutePath);
             }
@@ -399,6 +616,22 @@ export default function App() {
             if (selectedItem?.type === "image") {
                 setLightboxOpen(true);
             }
+        },
+        onSelectAll: () => {
+            if (isPathInputFocused()) return;
+            handleSelectAllFiltered();
+        },
+        onCopy: () => {
+            if (isPathInputFocused()) return;
+            void handleCopyClipboard();
+        },
+        onCut: () => {
+            if (isPathInputFocused()) return;
+            void handleCutClipboard();
+        },
+        onPaste: () => {
+            if (isPathInputFocused()) return;
+            void handlePasteClipboard();
         },
     });
 
@@ -445,28 +678,17 @@ export default function App() {
             </div>
 
             <SelectionBar
-                currentPath={currentPath}
                 selectedCount={selectedForCopy.size}
-                selectedPaths={selectedTransferPaths}
+                status={actionStatus}
                 filterRating={filterRating}
                 onFilterChange={setFilterRating}
                 onSelectAll={handleSelectAllFiltered}
                 onClearSelection={handleClearSelection}
-                onMoveCompleted={(movedPaths) => {
-                    const moved = new Set(movedPaths);
-                    setFolderData((prev) => {
-                        if (!prev) return prev;
-                        return {
-                            ...prev,
-                            images: prev.images.filter((img) => !moved.has(img.absolutePath)),
-                        };
-                    });
-                    setSelectedForCopy((prev) => {
-                        const next = new Set(prev);
-                        for (const p of moved) next.delete(p);
-                        return next;
-                    });
-                }}
+                onCopy={() => void handleCopyClipboard()}
+                onCut={() => void handleCutClipboard()}
+                onPaste={() => void handlePasteClipboard()}
+                onCopyToFolder={() => void handleTransferToFolder("copy")}
+                onMoveToFolder={() => void handleTransferToFolder("move")}
             />
 
             <div className="browser-strip-wrapper" style={{ height: stripHeight }}>
@@ -483,6 +705,13 @@ export default function App() {
                     onSelect={handleSelect}
                     onToggleSelect={handleToggleSelect}
                     onRangeSelect={handleRangeSelect}
+                    onPrepareSelection={handlePrepareTransferSelection}
+                    onCopy={() => void handleCopyClipboard()}
+                    onCut={() => void handleCutClipboard()}
+                    onPaste={() => void handlePasteClipboard()}
+                    onSelectAll={handleSelectAllFiltered}
+                    onCopyToFolder={() => void handleTransferToFolder("copy")}
+                    onMoveToFolder={() => void handleTransferToFolder("move")}
                 />
             </div>
 
