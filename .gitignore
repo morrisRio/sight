@@ -6,8 +6,11 @@ client/dist
 server/dist
 client/src-tauri/target
 client/src-tauri/binaries
+server/server-aarch64-apple-darwin
 
 # Env files
 .env
 client/.env
 server/.env
+
+.DS_Store
