@@ -295,7 +295,10 @@ export function ImageViewer({
                 </div>
             )}
             <div className="image-info">
-                <span className="image-name">{displayName}</span>
+                <span className="image-name">
+                    {img.relativeDir && <span className="image-dir">{img.relativeDir}/</span>}
+                    {displayName}
+                </span>
                 {img.rating > 0 && (
                     <span className="image-rating">
                         {"★".repeat(img.rating)}

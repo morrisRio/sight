@@ -24,6 +24,7 @@ import { cancelAllImageLoads, isAbortError } from "./api/imageLoader";
 const DEFAULT_PATH = "/";
 const LAST_PATH_STORAGE_KEY = "bridge-mvp:last-path";
 const STRIP_HEIGHT_STORAGE_KEY = "bridge-mvp:strip-height";
+const FLATTEN_STORAGE_KEY = "bridge-mvp:flatten";
 const STRIP_HEIGHT_DEFAULT = 110;
 const STRIP_HEIGHT_MIN = 110;
 const STRIP_HEIGHT_MAX = 400;
@@ -43,6 +44,12 @@ const RAW_EXTENSIONS = new Set([
 
 function baseNameWithoutExt(fileName: string): string {
     return fileName.replace(/\.[^.]+$/, "");
+}
+
+/** JPEG and RAW stack only within one folder, so the key keeps the folder path. */
+function stackKeyFor(img: ImageItem): string {
+    const folder = img.absolutePath.slice(0, img.absolutePath.length - img.fileName.length);
+    return folder + baseNameWithoutExt(img.fileName);
 }
 
 function lightboxFormatLabelForImage(img: ImageItem): string {
@@ -73,6 +80,13 @@ export default function App() {
     const [actionStatus, setActionStatus] = useState<string | null>(null);
     const [lightboxOpen, setLightboxOpen] = useState(false);
     const [metadataOpen, setMetadataOpen] = useState(false);
+    const [flatten, setFlatten] = useState(() => {
+        try {
+            return localStorage.getItem(FLATTEN_STORAGE_KEY) === "1";
+        } catch {
+            return false;
+        }
+    });
     const [stripHeight, setStripHeight] = useState(() => {
         try {
             const stored = localStorage.getItem(STRIP_HEIGHT_STORAGE_KEY);
@@ -90,6 +104,7 @@ export default function App() {
     const manuallyRatedPathsRef = useRef<Set<string>>(new Set());
     const transferPathsRef = useRef<string[]>([]);
     const statusTimerRef = useRef<number | null>(null);
+    const flattenRef = useRef(flatten);
 
     const loadFolder = useCallback(async (p: string) => {
         const loadId = ++loadIdRef.current;
@@ -110,7 +125,7 @@ export default function App() {
         setError(null);
 
         try {
-            const data = await fetchFolder(p, ac.signal);
+            const data = await fetchFolder(p, ac.signal, flattenRef.current);
             if (loadId !== loadIdRef.current) return;
 
             setFolderData(data);
@@ -129,7 +144,7 @@ export default function App() {
             if (data.ratingsPending) {
                 const ratingsAc = new AbortController();
                 ratingsAbortRef.current = ratingsAc;
-                fetchFolderRatings(data.currentPath, ratingsAc.signal)
+                fetchFolderRatings(data.currentPath, ratingsAc.signal, Boolean(data.recursive))
                     .then((res) => {
                         if (loadId !== loadIdRef.current) return;
                         setFolderData((prev) => {
@@ -184,13 +199,16 @@ export default function App() {
         if (folderData.parentPath) {
             items.push({ absolutePath: folderData.parentPath, type: "back" });
         }
-        items.push(...folderData.folders);
+        // Flatten mode already shows the subfolders' images, so the folders themselves are hidden.
+        if (!folderData.recursive) {
+            items.push(...folderData.folders);
+        }
 
         const images = folderData.images;
         const groupedByBase = new Map<string, { jpgs: ImageItem[]; raws: ImageItem[] }>();
 
         for (const img of images) {
-            const key = baseNameWithoutExt(img.fileName);
+            const key = stackKeyFor(img);
             const existing = groupedByBase.get(key) || { jpgs: [], raws: [] };
             const ext = img.extension.toLowerCase();
             if (JPEG_EXTENSIONS.has(ext)) {
@@ -258,7 +276,7 @@ export default function App() {
 
         const groupedByBase = new Map<string, { jpg?: ImageItem; raw?: ImageItem }>();
         for (const img of folderData.images) {
-            const key = baseNameWithoutExt(img.fileName);
+            const key = stackKeyFor(img);
             const group = groupedByBase.get(key) || {};
             const ext = img.extension.toLowerCase();
             if (!group.jpg && JPEG_EXTENSIONS.has(ext)) {
@@ -360,6 +378,18 @@ export default function App() {
         },
         [selectedItem, folderData],
     );
+
+    const handleToggleFlatten = useCallback(() => {
+        const next = !flattenRef.current;
+        flattenRef.current = next;
+        setFlatten(next);
+        try {
+            localStorage.setItem(FLATTEN_STORAGE_KEY, next ? "1" : "0");
+        } catch {
+            // Ignore storage failures; the mode still applies for this session.
+        }
+        loadFolder(currentPath);
+    }, [currentPath, loadFolder]);
 
     const handleSetStackVariant = useCallback((stackKey: string, variant: "jpeg" | "raw") => {
         setStackVariantByKey((prev) => ({ ...prev, [stackKey]: variant }));
@@ -689,6 +719,13 @@ export default function App() {
                 status={actionStatus}
                 filterRating={filterRating}
                 onFilterChange={setFilterRating}
+                flatten={flatten}
+                onToggleFlatten={handleToggleFlatten}
+                flattenNote={
+                    folderData?.recursive && folderData.truncated
+                        ? `Limit reached: first ${folderData.images.length.toLocaleString()} images`
+                        : null
+                }
                 onSelectAll={handleSelectAllFiltered}
                 onClearSelection={handleClearSelection}
                 onCopy={() => void handleCopyClipboard()}

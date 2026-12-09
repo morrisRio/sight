@@ -11,6 +11,7 @@ A local photo browser inspired by Adobe Bridge. The desktop app is a Tauri shell
 - Supported RAW: RW2, CR2, CR3, NEF, ARW, ORF, RAF, DNG, SRW, PEF
 - Rate images 1–5. Ratings are written into EXIF/XMP, or into an `.xmp` sidecar for RAW files
 - Filter the strip by a minimum rating
+- Flatten a folder to show the images of all its subfolders in one strip, up to 10,000 images. Hidden folders and libraries such as `.photoslibrary` or `.lrdata` are skipped. Flatten does nothing at `/`
 - Select images and copy, cut, or paste through the macOS clipboard, or copy/move them to another folder
 - Shows iCloud Drive and Google Drive on macOS, and downloads iCloud placeholders when a file is opened
 

@@ -3,6 +3,9 @@ import { useState } from "react";
 interface SelectionBarProps {
   filterRating: number;
   onFilterChange: (rating: number) => void;
+  flatten: boolean;
+  onToggleFlatten: () => void;
+  flattenNote: string | null;
   selectedCount: number;
   status: string | null;
   onSelectAll: () => void;
@@ -17,6 +20,9 @@ interface SelectionBarProps {
 export function SelectionBar({
   filterRating,
   onFilterChange,
+  flatten,
+  onToggleFlatten,
+  flattenNote,
   selectedCount,
   status,
   onSelectAll,
@@ -63,6 +69,16 @@ export function SelectionBar({
             ))}
           </div>
         </div>
+        <button
+          className={`sel-btn flatten-toggle ${flatten ? "active" : ""}`}
+          onClick={onToggleFlatten}
+          type="button"
+          aria-pressed={flatten}
+          title="Show images from all subfolders (not at /)"
+        >
+          Flatten
+        </button>
+        {flattenNote && <span className="flatten-note">{flattenNote}</span>}
       </div>
 
       <div className="selection-controls">

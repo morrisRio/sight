@@ -39,6 +39,8 @@ export interface ImageItem {
     type: "image";
     rating: number;
     isCloudPlaceholder?: boolean;
+    /** Subfolder relative to the browsed folder ("" = top level); set in flatten mode. */
+    relativeDir?: string;
     stack?: {
         key: string;
         jpgPath: string;
@@ -60,6 +62,10 @@ export interface FolderContents {
     folders: FolderItem[];
     images: ImageItem[];
     ratingsPending?: boolean;
+    /** True when images from all subfolders are included (flatten mode). */
+    recursive?: boolean;
+    /** True when the subfolder scan stopped at its image, folder or time limit. */
+    truncated?: boolean;
 }
 
 export interface ImageMetadata {
@@ -112,13 +118,19 @@ function createTimedSignal(
     };
 }
 
+function folderQuery(folderPath: string, recursive: boolean): string {
+    return `path=${encodeURIComponent(folderPath)}${recursive ? "&recursive=1" : ""}`;
+}
+
 export async function fetchFolder(
     folderPath: string,
     signal?: AbortSignal,
+    recursive = false,
 ): Promise<FolderContents> {
-    const timed = createTimedSignal(signal, 15_000);
+    // Walking subfolders can take up to the server's 30 s budget on slow drives.
+    const timed = createTimedSignal(signal, recursive ? 60_000 : 15_000);
     try {
-        const res = await fetch(`${BASE}/folders?path=${encodeURIComponent(folderPath)}`, {
+        const res = await fetch(`${BASE}/folders?${folderQuery(folderPath, recursive)}`, {
             signal: timed.signal,
         });
         if (!res.ok) throw new Error(await res.text());
@@ -136,8 +148,9 @@ export async function fetchFolder(
 export async function fetchFolderRatings(
     folderPath: string,
     signal?: AbortSignal,
+    recursive = false,
 ): Promise<{ currentPath: string; ratings: Record<string, number> }> {
-    const res = await fetch(`${BASE}/folders/ratings?path=${encodeURIComponent(folderPath)}`, {
+    const res = await fetch(`${BASE}/folders/ratings?${folderQuery(folderPath, recursive)}`, {
         signal,
     });
     if (!res.ok) throw new Error(await res.text());

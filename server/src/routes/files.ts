@@ -4,9 +4,14 @@ import {
   getCachedRating,
   readRatingsForFolder,
 } from "../services/ratingsStore";
-import { createRequestAbortSignal } from "../services/requestAbort";
+import { createRequestAbortSignal, isAbortError } from "../services/requestAbort";
 
 export const foldersRouter = Router();
+
+function wantsRecursive(req: Request): boolean {
+  const value = req.query.recursive;
+  return value === "1" || value === "true";
+}
 
 foldersRouter.get("/", async (req: Request, res: Response) => {
   const folderPath = req.query.path as string;
@@ -15,8 +20,10 @@ foldersRouter.get("/", async (req: Request, res: Response) => {
     return;
   }
 
+  const { signal, cleanup } = createRequestAbortSignal(req, res);
   try {
-    const result = await scanFolder(folderPath);
+    const result = await scanFolder(folderPath, { recursive: wantsRecursive(req), signal });
+    if (signal.aborted) return;
 
     let ratingsPending = false;
     const imagesWithRatings = result.images.map((img) => {
@@ -39,10 +46,14 @@ foldersRouter.get("/", async (req: Request, res: Response) => {
       folders: result.folders,
       images: imagesWithRatings,
       ratingsPending,
+      ...(result.recursive ? { recursive: true, truncated: result.truncated } : {}),
     });
   } catch (err: any) {
+    if (signal.aborted || isAbortError(err) || res.writableEnded) return;
     console.error("Folder scan error:", err.message);
     res.status(500).json({ error: err.message });
+  } finally {
+    cleanup();
   }
 });
 
@@ -55,7 +66,7 @@ foldersRouter.get("/ratings", async (req: Request, res: Response) => {
 
   const { signal, cleanup } = createRequestAbortSignal(req, res);
   try {
-    const result = await scanFolder(folderPath);
+    const result = await scanFolder(folderPath, { recursive: wantsRecursive(req), signal });
     if (signal.aborted) return;
 
     const targets = result.images
@@ -74,7 +85,7 @@ foldersRouter.get("/ratings", async (req: Request, res: Response) => {
       ratings,
     });
   } catch (err: any) {
-    if (signal.aborted || res.writableEnded) return;
+    if (signal.aborted || isAbortError(err) || res.writableEnded) return;
     console.error("Folder ratings error:", err.message);
     res.status(500).json({ error: err.message });
   } finally {

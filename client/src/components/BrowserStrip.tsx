@@ -397,6 +397,7 @@ const StripItem = memo(
     return (
       <div
         className={classes}
+        title={img.relativeDir ? `${img.relativeDir}/${img.fileName}` : img.fileName}
         ref={setRefs}
         onClick={handleClick}
         onContextMenu={handleContextMenu}

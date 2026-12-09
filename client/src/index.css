@@ -484,10 +484,21 @@ body {
     text-align: left;
 }
 
-.filter-toggle.active {
+.filter-toggle.active,
+.flatten-toggle.active {
     background: var(--accent);
     border-color: var(--accent);
     color: #0b0b0b;
+}
+
+.flatten-note {
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+}
+
+.image-dir {
+    color: var(--text-dim);
 }
 
 .filter-dropdown-menu {
