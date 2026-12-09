@@ -62,6 +62,8 @@ The shell starts the API with a Bun sidecar. Place that binary at `client/src-ta
 | Up or Space | Open the lightbox for the selected image |
 | Down, Space, or Escape | Close the lightbox. Up toggles JPEG/RAW while it is open |
 | Cmd + 1–5 | Set the rating. Cmd + 0 clears it |
+| Option + Cmd + 1–5 | Show only images rated at least that many stars. Option + Cmd + 0 shows all |
+| Shift + Cmd + 1, 2, 0 | The same filter. macOS keeps Shift + Cmd + 3–5 for screenshots |
 | Cmd + A | Select every filtered image |
 | Cmd + C / X / V | Copy, cut, or paste the selection |
 | Cmd + Click | Toggle an image in the selection |

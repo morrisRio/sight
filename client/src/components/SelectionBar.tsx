@@ -48,6 +48,7 @@ export function SelectionBar({
           <button
             className={`sel-btn filter-toggle ${filterRating > 0 ? "active" : ""}`}
             type="button"
+            title="Option+Cmd+1–5: at least that many stars · Option+Cmd+0: all"
           >
             Filter: {filterRating === 0 ? "All" : `${filterRating}+`}
           </button>

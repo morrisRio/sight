@@ -639,6 +639,10 @@ export default function App() {
             if (isPathInputFocused() || lightboxOpen) return;
             handleRate(r);
         },
+        onFilter: (minRating) => {
+            if (isPathInputFocused() || lightboxOpen) return;
+            setFilterRating(minRating);
+        },
         onEnter: () => {
             if (isPathInputFocused()) return;
             if (selectedItem?.type === "folder" && selectedItem.available === false) {

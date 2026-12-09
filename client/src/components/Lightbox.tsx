@@ -510,7 +510,8 @@ export function Lightbox({
         const handler = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey) {
                 const num = parseInt(e.key, 10);
-                if (num >= 0 && num <= 5) {
+                // Shift+Cmd+digit and Option+Cmd+digit are the strip's filter, not a rating.
+                if (num >= 0 && num <= 5 && !e.shiftKey && !e.altKey) {
                     e.preventDefault();
                     e.stopPropagation();
                     onRate(num);

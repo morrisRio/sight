@@ -8,6 +8,7 @@ interface ShortcutHandlers {
   onUp?: () => void;
   onDown?: () => void;
   onRate: (rating: number) => void;
+  onFilter?: (minRating: number) => void;
   onEnter: () => void;
   onSpace?: () => void;
   onSelectAll?: () => void;
@@ -24,6 +25,7 @@ export function useKeyboardShortcuts({
   onUp,
   onDown,
   onRate,
+  onFilter,
   onEnter,
   onSpace,
   onSelectAll,
@@ -95,6 +97,18 @@ export function useKeyboardShortcuts({
         return;
       }
 
+      // Option+Cmd+0–5 or Shift+Cmd+0–5 filters to that many stars and up (0 shows all).
+      // macOS keeps Shift+Cmd+3–5 for screenshots, so Option+Cmd covers every number.
+      // With Shift or Option held, e.key is a symbol ("@", "¡", ...), so read the physical key.
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey !== e.altKey && onFilter) {
+        const digit = /^(?:Digit|Numpad)([0-5])$/.exec(e.code);
+        if (digit) {
+          e.preventDefault();
+          onFilter(Number(digit[1]));
+          return;
+        }
+      }
+
       if (e.metaKey || e.ctrlKey) {
         const num = parseInt(e.key, 10);
         if (num >= 0 && num <= 5) {
@@ -106,5 +120,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onLeft, onRight, onJumpLeft, onJumpRight, onUp, onDown, onRate, onEnter, onSpace, onSelectAll, onCopy, onCut, onPaste]);
+  }, [onLeft, onRight, onJumpLeft, onJumpRight, onUp, onDown, onRate, onFilter, onEnter, onSpace, onSelectAll, onCopy, onCut, onPaste]);
 }
