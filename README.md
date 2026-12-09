@@ -1,55 +1,74 @@
-# Bridge MVP – Local Photo Browser
+# Sight
 
-A lightweight photo browser inspired by Adobe Bridge, built with React + Vite (frontend) and Node + Express (backend).
+A local photo browser inspired by Adobe Bridge. The desktop app is a Tauri shell around a React + Vite UI and an Express API.
 
 ## Features
 
-- Browse local folders, view subfolders and images in a bottom strip
-- Large image preview with preloading for smooth navigation
-- Supports JPEG, PNG, and Panasonic RW2 raw files
-- Rate images 1–5 with Cmd+1 through Cmd+5 (stored in image EXIF/XMP metadata or RW2 XMP sidecars)
-- Filter by rating threshold
-- Select images and copy/move to another folder
-- Keyboard navigation (left/right arrows, Enter to open folders)
+- Browse local folders, with subfolders and images in a resizable bottom strip
+- Large preview with preloading, plus a lightbox for zoom, pan, and pinch
+- JPEG and RAW files with the same name are stacked; switch the active variant in the viewer or lightbox
+- Supported images: JPEG, PNG, WebP, HEIC, HEIF, TIFF, GIF, AVIF
+- Supported RAW: RW2, CR2, CR3, NEF, ARW, ORF, RAF, DNG, SRW, PEF
+- Rate images 1–5. Ratings are written into EXIF/XMP, or into an `.xmp` sidecar for RAW files
+- Filter the strip by a minimum rating
+- Select images and copy, cut, or paste through the macOS clipboard, or copy/move them to another folder
+- Shows iCloud Drive and Google Drive on macOS, and downloads iCloud placeholders when a file is opened
 
 ## Prerequisites
 
+- macOS. Cloud folders, the system clipboard, and the desktop shell are macOS-specific.
 - Node.js 18+
-- For RAW support: `exiftool` (bundled via exiftool-vendored) and optionally `dcraw` for true RAW development in the viewer (`brew install dcraw` on macOS). Without dcraw, RAW files use the embedded camera preview.
+- [Bun](https://bun.sh)
+- For the desktop app: Rust and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
+- Optional: `dcraw` (`brew install dcraw`) for developed RAW previews. Without it, RAW files use the embedded camera preview. ExifTool ships with the server via `exiftool-vendored`.
 
 ## Getting Started
 
-### 1. Start the backend
+Install dependencies once:
 
 ```bash
-cd server
-npm install
-npm run dev
+cd server && npm install
+cd ../client && npm install
 ```
 
-The API runs on http://localhost:4000.
-
-### 2. Start the frontend
+From the repo root, start the API and the UI together:
 
 ```bash
-cd client
-npm install
-npm run dev
+bun run dev
 ```
 
-The UI runs on http://localhost:3000 and proxies API requests to the backend.
+The API runs on http://localhost:4000. The UI runs on http://localhost:3000 and proxies `/api` to the API.
+
+To run them separately: `bun run dev:be` and `bun run dev:fe`.
+
+### Desktop app
+
+From `client`:
+
+```bash
+bunx tauri dev
+```
+
+The shell starts the API with a Bun sidecar. Place that binary at `client/src-tauri/binaries/bun-<target>` (on this Mac, `bun-aarch64-apple-darwin`) before launching. The sidecar is shut down when the app exits.
 
 ## Keyboard Shortcuts
 
-| Shortcut       | Action                          |
-|----------------|---------------------------------|
-| Left / Right   | Navigate between items          |
-| Enter          | Open folder                     |
-| Cmd + 1–5      | Rate current image (1–5 stars)  |
-| Cmd + 0        | Clear rating                    |
-| Cmd + Click    | Toggle image for copy selection |
+| Shortcut | Action |
+| --- | --- |
+| Left / Right | Select the previous or next item |
+| Cmd + Left / Cmd + Right | Jump to the first or last item |
+| Enter | Open the selected folder |
+| Up or Space | Open the lightbox for the selected image |
+| Down, Space, or Escape | Close the lightbox. Up toggles JPEG/RAW while it is open |
+| Cmd + 1–5 | Set the rating. Cmd + 0 clears it |
+| Cmd + A | Select every filtered image |
+| Cmd + C / X / V | Copy, cut, or paste the selection |
+| Cmd + Click | Toggle an image in the selection |
+| Shift + Click | Select a range of images |
+| + / − | Zoom in or out in the lightbox |
 
 ## Architecture
 
-- **server/** – Express API with filesystem scanning, sharp thumbnailing, ExifTool-based metadata read/write
-- **client/** – React SPA with Vite, dark theme, horizontal browser strip
+- **client/** — React UI: folder strip, preview, lightbox, and selection
+- **server/** — Express API for folder scans, thumbnails, ratings, and file transfers
+- **client/src-tauri/** — Sight desktop shell. It spawns the API and stops it on quit
