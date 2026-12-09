@@ -4,17 +4,21 @@ import { BrowserStrip } from "./components/BrowserStrip";
 import { ImageViewer } from "./components/ImageViewer";
 import { Lightbox } from "./components/Lightbox";
 import { SelectionBar } from "./components/SelectionBar";
+import { SettingsDialog } from "./components/SettingsDialog";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import {
     cancelServerImageQueue,
     fetchFolder,
     fetchFolderRatings,
+    openInEditor,
     pasteFileClipboard,
+    pickEditorApp,
     pickDestinationFolder,
     copyFiles,
     setFileClipboard,
     setRating as apiSetRating,
     waitForApi,
+    type EditorApp,
     type FolderContents,
     type BrowserItem,
     type ImageItem,
@@ -25,6 +29,19 @@ const DEFAULT_PATH = "/";
 const LAST_PATH_STORAGE_KEY = "bridge-mvp:last-path";
 const STRIP_HEIGHT_STORAGE_KEY = "bridge-mvp:strip-height";
 const FLATTEN_STORAGE_KEY = "bridge-mvp:flatten";
+const EDITOR_APP_STORAGE_KEY = "bridge-mvp:editor-app";
+
+function loadStoredEditorApp(): EditorApp | null {
+    try {
+        const stored = JSON.parse(localStorage.getItem(EDITOR_APP_STORAGE_KEY) || "null");
+        if (stored && typeof stored.path === "string" && typeof stored.name === "string") {
+            return { path: stored.path, name: stored.name };
+        }
+    } catch {
+        // Missing or unreadable setting: use the default app.
+    }
+    return null;
+}
 const STRIP_HEIGHT_DEFAULT = 110;
 const STRIP_HEIGHT_MIN = 110;
 const STRIP_HEIGHT_MAX = 400;
@@ -105,6 +122,10 @@ export default function App() {
     const transferPathsRef = useRef<string[]>([]);
     const statusTimerRef = useRef<number | null>(null);
     const flattenRef = useRef(flatten);
+    const [editorApp, setEditorApp] = useState<EditorApp | null>(loadStoredEditorApp);
+    const [settingsOpen, setSettingsOpen] = useState(false);
+    const [choosingEditor, setChoosingEditor] = useState(false);
+    const editorName = editorApp?.name ?? "default app";
 
     const loadFolder = useCallback(async (p: string) => {
         const loadId = ++loadIdRef.current;
@@ -566,6 +587,71 @@ export default function App() {
         [filteredItems],
     );
 
+    const handleOpenInEditor = useCallback(async () => {
+        let files: string[];
+        if (selectedForCopy.size > 1) {
+            files = Array.from(selectedForCopy);
+        } else if (selectedItem?.type === "image") {
+            // Open the image on screen; for a RAW+JPEG stack, the variant being shown.
+            const img = selectedItem as ImageItem;
+            files = [
+                img.stack
+                    ? img.stack.activeVariant === "raw"
+                        ? img.stack.rawPath
+                        : img.stack.jpgPath
+                    : img.absolutePath,
+            ];
+        } else {
+            flashStatus("Select an image to edit");
+            return;
+        }
+        try {
+            await openInEditor(files, editorApp?.path ?? null);
+            flashStatus(
+                files.length === 1
+                    ? `Opened in ${editorName}`
+                    : `Opened ${files.length} images in ${editorName}`,
+            );
+        } catch (err: any) {
+            flashStatus(err?.message || "Could not open the images");
+        }
+    }, [selectedForCopy, selectedItem, editorApp, editorName, flashStatus]);
+
+    const handleChooseEditor = useCallback(async () => {
+        setChoosingEditor(true);
+        try {
+            const app = await pickEditorApp();
+            if (app) {
+                setEditorApp(app);
+                try {
+                    localStorage.setItem(EDITOR_APP_STORAGE_KEY, JSON.stringify(app));
+                } catch {
+                    // Ignore storage failures; the choice still applies for this session.
+                }
+            }
+        } catch (err: any) {
+            flashStatus(err?.message || "Could not choose an app");
+        } finally {
+            setChoosingEditor(false);
+        }
+    }, [flashStatus]);
+
+    const handleResetEditor = useCallback(() => {
+        setEditorApp(null);
+        try {
+            localStorage.removeItem(EDITOR_APP_STORAGE_KEY);
+        } catch {
+            // Ignore storage failures.
+        }
+    }, []);
+
+    const handleOpenSettings = useCallback(() => {
+        setLightboxOpen(false);
+        setSettingsOpen(true);
+    }, []);
+
+    const handleCloseSettings = useCallback(() => setSettingsOpen(false), []);
+
     const stripHeightRef = useRef(stripHeight);
     stripHeightRef.current = stripHeight;
 
@@ -674,6 +760,18 @@ export default function App() {
             if (isPathInputFocused()) return;
             void handlePasteClipboard();
         },
+        onEdit: () => {
+            if (isPathInputFocused()) return;
+            void handleOpenInEditor();
+        },
+        onToggleSettings: () => {
+            if (settingsOpen) {
+                setSettingsOpen(false);
+            } else {
+                handleOpenSettings();
+            }
+        },
+        suspended: settingsOpen,
     });
 
     return (
@@ -737,6 +835,8 @@ export default function App() {
                 onPaste={() => void handlePasteClipboard()}
                 onCopyToFolder={() => void handleTransferToFolder("copy")}
                 onMoveToFolder={() => void handleTransferToFolder("move")}
+                onEdit={() => void handleOpenInEditor()}
+                editorName={editorName}
             />
 
             <div className="browser-strip-wrapper" style={{ height: stripHeight }}>
@@ -760,6 +860,8 @@ export default function App() {
                     onSelectAll={handleSelectAllFiltered}
                     onCopyToFolder={() => void handleTransferToFolder("copy")}
                     onMoveToFolder={() => void handleTransferToFolder("move")}
+                    onOpenInEditor={() => void handleOpenInEditor()}
+                    editorName={editorName}
                 />
             </div>
 
@@ -767,7 +869,18 @@ export default function App() {
                 currentPath={currentPath}
                 onNavigate={handleNavigate}
                 onReload={() => loadFolder(currentPath)}
+                onOpenSettings={handleOpenSettings}
             />
+
+            {settingsOpen && (
+                <SettingsDialog
+                    editorApp={editorApp}
+                    choosingEditor={choosingEditor}
+                    onChooseEditor={() => void handleChooseEditor()}
+                    onResetEditor={handleResetEditor}
+                    onClose={handleCloseSettings}
+                />
+            )}
         </div>
     );
 }

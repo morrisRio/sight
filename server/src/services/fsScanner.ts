@@ -8,7 +8,7 @@ import {
 } from "./cloudSources";
 import { createAbortError } from "./requestAbort";
 
-const IMAGE_EXTENSIONS = new Set([
+export const IMAGE_EXTENSIONS = new Set([
   ".jpg",
   ".jpeg",
   ".png",

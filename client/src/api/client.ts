@@ -196,6 +196,38 @@ export async function fetchImageMetadata(
     }
 }
 
+export interface EditorApp {
+    path: string;
+    name: string;
+}
+
+async function errorMessage(res: Response): Promise<string> {
+    const text = await res.text();
+    try {
+        return JSON.parse(text).error || text;
+    } catch {
+        return text || res.statusText;
+    }
+}
+
+/** Shows the macOS app picker. Resolves to null when the user cancels. */
+export async function pickEditorApp(): Promise<EditorApp | null> {
+    const res = await fetch(`${BASE}/editor/pick-app`, { method: "POST" });
+    if (!res.ok) throw new Error(await errorMessage(res));
+    const data = await res.json();
+    return data.app ?? null;
+}
+
+/** Opens images in the given app, or in each file type's default app when appPath is null. */
+export async function openInEditor(files: string[], appPath: string | null): Promise<void> {
+    const res = await fetch(`${BASE}/editor/open`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files, app: appPath }),
+    });
+    if (!res.ok) throw new Error(await errorMessage(res));
+}
+
 export async function setRating(filePath: string, rating: number): Promise<void> {
     const res = await fetch(`${BASE}/rating`, {
         method: "POST",

@@ -15,6 +15,10 @@ interface ShortcutHandlers {
   onCopy?: () => void;
   onCut?: () => void;
   onPaste?: () => void;
+  onEdit?: () => void;
+  onToggleSettings?: () => void;
+  /** While true (e.g. a dialog is open), only Cmd+, is handled. */
+  suspended?: boolean;
 }
 
 export function useKeyboardShortcuts({
@@ -32,6 +36,9 @@ export function useKeyboardShortcuts({
   onCopy,
   onCut,
   onPaste,
+  onEdit,
+  onToggleSettings,
+  suspended,
 }: ShortcutHandlers) {
   useEffect(() => {
     function handler(e: KeyboardEvent) {
@@ -41,6 +48,13 @@ export function useKeyboardShortcuts({
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         !!target?.isContentEditable;
+
+      if (jump && !e.altKey && !e.shiftKey && e.key === "," && onToggleSettings) {
+        e.preventDefault();
+        onToggleSettings();
+        return;
+      }
+      if (suspended) return;
 
       if (jump && !e.altKey && !e.shiftKey && !typing) {
         const key = e.key.toLowerCase();
@@ -62,6 +76,11 @@ export function useKeyboardShortcuts({
         if (key === "v" && onPaste) {
           e.preventDefault();
           onPaste();
+          return;
+        }
+        if (key === "e" && onEdit) {
+          e.preventDefault();
+          onEdit();
           return;
         }
       }
@@ -120,5 +139,5 @@ export function useKeyboardShortcuts({
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onLeft, onRight, onJumpLeft, onJumpRight, onUp, onDown, onRate, onFilter, onEnter, onSpace, onSelectAll, onCopy, onCut, onPaste]);
+  }, [onLeft, onRight, onJumpLeft, onJumpRight, onUp, onDown, onRate, onFilter, onEnter, onSpace, onSelectAll, onCopy, onCut, onPaste, onEdit, onToggleSettings, suspended]);
 }

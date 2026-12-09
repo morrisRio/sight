@@ -13,6 +13,7 @@ A local photo browser inspired by Adobe Bridge. The desktop app is a Tauri shell
 - Filter the strip by a minimum rating
 - Flatten a folder to show the images of all its subfolders in one strip, up to 10,000 images. Hidden folders and libraries such as `.photoslibrary` or `.lrdata` are skipped. Flatten does nothing at `/`
 - Select images and copy, cut, or paste through the macOS clipboard, or copy/move them to another folder
+- Open images in your editing app. Choose the app in Settings (⌘,); without one, each file opens in its default app
 - Shows iCloud Drive and Google Drive on macOS, and downloads iCloud placeholders when a file is opened
 
 ## Prerequisites
@@ -64,6 +65,8 @@ The shell starts the API with a Bun sidecar. Place that binary at `client/src-ta
 | Cmd + 1–5 | Set the rating. Cmd + 0 clears it |
 | Option + Cmd + 1–5 | Show only images rated at least that many stars. Option + Cmd + 0 shows all |
 | Shift + Cmd + 1, 2, 0 | The same filter. macOS keeps Shift + Cmd + 3–5 for screenshots |
+| Cmd + E | Open the selected images, or the current one, in the editing app |
+| Cmd + , | Open or close Settings |
 | Cmd + A | Select every filtered image |
 | Cmd + C / X / V | Copy, cut, or paste the selection |
 | Cmd + Click | Toggle an image in the selection |

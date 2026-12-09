@@ -1005,3 +1005,71 @@ body {
     font-size: 9px;
     line-height: 1.2;
 }
+
+/* Settings dialog */
+.settings-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.6);
+}
+
+.settings-dialog {
+    width: min(560px, calc(100vw - 32px));
+    padding: 16px;
+    background: var(--bg-mid);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+    color: var(--text);
+}
+
+.settings-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.settings-header h2 {
+    font-size: 15px;
+    font-weight: 600;
+}
+
+.settings-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 16px;
+    align-items: center;
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+}
+
+.settings-label {
+    font-size: 13px;
+}
+
+.settings-hint {
+    margin-top: 2px;
+    font-size: 11px;
+    color: var(--text-dim);
+}
+
+.settings-value {
+    font-size: 13px;
+    color: var(--text-dim);
+    text-align: right;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.settings-actions {
+    grid-column: 1 / -1;
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+}

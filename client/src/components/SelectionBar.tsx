@@ -15,6 +15,8 @@ interface SelectionBarProps {
   onPaste: () => void;
   onCopyToFolder: () => void;
   onMoveToFolder: () => void;
+  onEdit: () => void;
+  editorName: string;
 }
 
 export function SelectionBar({
@@ -32,6 +34,8 @@ export function SelectionBar({
   onPaste,
   onCopyToFolder,
   onMoveToFolder,
+  onEdit,
+  editorName,
 }: SelectionBarProps) {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isFolderMenuOpen, setIsFolderMenuOpen] = useState(false);
@@ -139,6 +143,9 @@ export function SelectionBar({
             </button>
           </div>
         </div>
+        <button className="sel-btn" onClick={onEdit} type="button" title={`Open in ${editorName} (⌘E)`}>
+          Edit
+        </button>
         {status && <span className="copy-status">{status}</span>}
       </div>
     </div>
